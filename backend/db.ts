@@ -196,6 +196,14 @@ export async function ensureDatabase(): Promise<void> {
       database = new SQL!.Database();
       databaseRecoveryPending = true;
     }
+    const existingTables = new Set(
+      database
+        .exec("SELECT name FROM sqlite_master WHERE type = 'table'")[0]
+        ?.values.map((row) => row[0]) ?? [],
+    );
+    let schemaChanged = ["metadata", "passwords", "seed_phrases"].some(
+      (table) => !existingTables.has(table),
+    );
     database.run(
       "CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value BLOB NOT NULL)",
     );
@@ -212,9 +220,10 @@ export async function ensureDatabase(): Promise<void> {
         "ALTER TABLE passwords ADD COLUMN order_index INTEGER NOT NULL DEFAULT 0",
       );
       database.run("UPDATE passwords SET order_index = id");
-      persist();
+      schemaChanged = true;
     }
-    persist();
+    // An unchanged vault needs no full export or disk write during startup.
+    if (schemaChanged) persist();
   })();
   await initialized;
 }
@@ -249,7 +258,7 @@ export async function saveMetadata(
   persist();
 }
 
-type PasswordRow = {
+export type EncryptedRow = {
   id: number;
   encrypted_data: Uint8Array;
   nonce: Uint8Array;
@@ -268,198 +277,97 @@ function rows(sql: string, values: SqlValue[] = []): unknown[][] {
   }
 }
 
-export async function listPasswordRows(): Promise<PasswordRow[]> {
-  await ensureDatabase();
-  return rows(
-    "SELECT id, encrypted_data, nonce, created_at, updated_at FROM passwords ORDER BY order_index, id",
-  ).map(([id, encrypted_data, nonce, created_at, updated_at]) => ({
+function toEncryptedRow([
+  id, encrypted_data, nonce, created_at, updated_at,
+]: unknown[]): EncryptedRow {
+  return {
     id: Number(id),
     encrypted_data: encrypted_data as Uint8Array,
     nonce: nonce as Uint8Array,
     created_at: String(created_at),
     updated_at: String(updated_at),
-  }));
+  };
 }
 
-export async function getPasswordRow(id: number): Promise<PasswordRow | null> {
-  await ensureDatabase();
-  const row = rows(
-    "SELECT id, encrypted_data, nonce, created_at, updated_at FROM passwords WHERE id = ?",
-    [id],
-  )[0];
-  return row
-    ? {
-        id: Number(row[0]),
-        encrypted_data: row[1] as Uint8Array,
-        nonce: row[2] as Uint8Array,
-        created_at: String(row[3]),
-        updated_at: String(row[4]),
+// Table names are fixed here; callers can only supply bound row values.
+function createRowStore(table: "passwords" | "seed_phrases", label: string) {
+  const columns = "id, encrypted_data, nonce, created_at, updated_at";
+  return {
+    async list(): Promise<EncryptedRow[]> {
+      await ensureDatabase();
+      return rows(`SELECT ${columns} FROM ${table} ORDER BY order_index, id`)
+        .map(toEncryptedRow);
+    },
+    async get(id: number): Promise<EncryptedRow | null> {
+      await ensureDatabase();
+      const row = rows(`SELECT ${columns} FROM ${table} WHERE id = ?`, [id])[0];
+      return row ? toEncryptedRow(row) : null;
+    },
+    async add(encrypted: Uint8Array, nonce: Uint8Array): Promise<number> {
+      await ensureDatabase();
+      const now = new Date().toISOString().replace(/Z$/, "");
+      database.run(
+        `INSERT INTO ${table} (encrypted_data, nonce, created_at, updated_at, order_index) VALUES (?, ?, ?, ?, COALESCE((SELECT MAX(order_index) + 1 FROM ${table}), 0))`,
+        [encrypted, nonce, now, now],
+      );
+      const id = Number(database.exec("SELECT last_insert_rowid()")[0].values[0][0]);
+      persist();
+      return id;
+    },
+    async update(id: number, encrypted: Uint8Array, nonce: Uint8Array): Promise<void> {
+      await ensureDatabase();
+      database.run(
+        `UPDATE ${table} SET encrypted_data = ?, nonce = ?, updated_at = ? WHERE id = ?`,
+        [encrypted, nonce, new Date().toISOString().replace(/Z$/, ""), id],
+      );
+      persist();
+    },
+    async delete(id: number): Promise<void> {
+      await ensureDatabase();
+      database.run(`DELETE FROM ${table} WHERE id = ?`, [id]);
+      persist();
+    },
+    async reorder(ids: number[]): Promise<void> {
+      await ensureDatabase();
+      const current = new Set(rows(`SELECT id FROM ${table}`).map((row) => Number(row[0])));
+      if (
+        ids.length !== current.size ||
+        new Set(ids).size !== ids.length ||
+        ids.some((id) => !current.has(id))
+      ) throw new Error(`The vault ${label} changed. Refresh and try again.`);
+
+      database.run("BEGIN");
+      try {
+        ids.forEach((id, index) =>
+          database.run(`UPDATE ${table} SET order_index = ? WHERE id = ?`, [index, id]),
+        );
+        database.run("COMMIT");
+      } catch (error) {
+        database.run("ROLLBACK");
+        throw error;
       }
-    : null;
+      persist();
+    },
+  };
 }
 
-export async function addPasswordRow(
-  encrypted: Uint8Array,
-  nonce: Uint8Array,
-): Promise<number> {
-  await ensureDatabase();
-  const now = new Date().toISOString().replace(/Z$/, "");
-  database.run(
-    "INSERT INTO passwords (encrypted_data, nonce, created_at, updated_at, order_index) VALUES (?, ?, ?, ?, COALESCE((SELECT MAX(order_index) + 1 FROM passwords), 0))",
-    [encrypted, nonce, now, now],
-  );
-  const id = Number(
-    database.exec("SELECT last_insert_rowid()")[0].values[0][0],
-  );
-  persist();
-  return id;
-}
+export const {
+  list: listPasswordRows,
+  get: getPasswordRow,
+  add: addPasswordRow,
+  update: updatePasswordRow,
+  delete: deletePasswordRow,
+  reorder: reorderPasswords,
+} = createRowStore("passwords", "entries");
 
-export async function updatePasswordRow(
-  id: number,
-  encrypted: Uint8Array,
-  nonce: Uint8Array,
-): Promise<void> {
-  await ensureDatabase();
-  database.run(
-    "UPDATE passwords SET encrypted_data = ?, nonce = ?, updated_at = ? WHERE id = ?",
-    [encrypted, nonce, new Date().toISOString().replace(/Z$/, ""), id],
-  );
-  persist();
-}
-
-export async function deletePasswordRow(id: number): Promise<void> {
-  await ensureDatabase();
-  database.run("DELETE FROM passwords WHERE id = ?", [id]);
-  persist();
-}
-
-export async function listSeedPhraseRows(): Promise<PasswordRow[]> {
-  await ensureDatabase();
-  return rows(
-    "SELECT id, encrypted_data, nonce, created_at, updated_at FROM seed_phrases ORDER BY order_index, id",
-  ).map(([id, encrypted_data, nonce, created_at, updated_at]) => ({
-    id: Number(id),
-    encrypted_data: encrypted_data as Uint8Array,
-    nonce: nonce as Uint8Array,
-    created_at: String(created_at),
-    updated_at: String(updated_at),
-  }));
-}
-
-export async function getSeedPhraseRow(
-  id: number,
-): Promise<PasswordRow | null> {
-  await ensureDatabase();
-  const row = rows(
-    "SELECT id, encrypted_data, nonce, created_at, updated_at FROM seed_phrases WHERE id = ?",
-    [id],
-  )[0];
-  return row
-    ? {
-        id: Number(row[0]),
-        encrypted_data: row[1] as Uint8Array,
-        nonce: row[2] as Uint8Array,
-        created_at: String(row[3]),
-        updated_at: String(row[4]),
-      }
-    : null;
-}
-
-export async function addSeedPhraseRow(
-  encrypted: Uint8Array,
-  nonce: Uint8Array,
-): Promise<number> {
-  await ensureDatabase();
-  const now = new Date().toISOString().replace(/Z$/, "");
-  database.run(
-    "INSERT INTO seed_phrases (encrypted_data, nonce, created_at, updated_at, order_index) VALUES (?, ?, ?, ?, COALESCE((SELECT MAX(order_index) + 1 FROM seed_phrases), 0))",
-    [encrypted, nonce, now, now],
-  );
-  const id = Number(
-    database.exec("SELECT last_insert_rowid()")[0].values[0][0],
-  );
-  persist();
-  return id;
-}
-export async function updateSeedPhraseRow(
-  id: number,
-  encrypted: Uint8Array,
-  nonce: Uint8Array,
-): Promise<void> {
-  await ensureDatabase();
-  database.run(
-    "UPDATE seed_phrases SET encrypted_data = ?, nonce = ?, updated_at = ? WHERE id = ?",
-    [encrypted, nonce, new Date().toISOString().replace(/Z$/, ""), id],
-  );
-  persist();
-}
-export async function deleteSeedPhraseRow(id: number): Promise<void> {
-  await ensureDatabase();
-  database.run("DELETE FROM seed_phrases WHERE id = ?", [id]);
-  persist();
-}
-
-export async function reorderPasswords(ids: number[]): Promise<void> {
-  await ensureDatabase();
-  const current = rows("SELECT id FROM passwords").map((row) => Number(row[0]));
-  if (
-    ids.length !== current.length ||
-    new Set(ids).size !== ids.length ||
-    ids.some((id) => !current.includes(id))
-  )
-    throw new Error("The vault entries changed. Refresh and try again.");
-  database.run("BEGIN");
-  try {
-    ids.forEach((id, index) =>
-      database.run("UPDATE passwords SET order_index = ? WHERE id = ?", [
-        index,
-        id,
-      ]),
-    );
-    database.run("COMMIT");
-    persist();
-  } catch (error) {
-    database.run("ROLLBACK");
-    throw error;
-  }
-}
-
-export async function reorderSeedPhrases(ids: number[]): Promise<void> {
-  await ensureDatabase();
-  const current = rows("SELECT id FROM seed_phrases").map((row) => Number(row[0]));
-  if (
-    ids.length !== current.length ||
-    new Set(ids).size !== ids.length ||
-    ids.some((id) => !current.includes(id))
-  )
-    throw new Error("The vault phrases changed. Refresh and try again.");
-  database.run("BEGIN");
-  try {
-    ids.forEach((id, index) =>
-      database.run("UPDATE seed_phrases SET order_index = ? WHERE id = ?", [
-        index,
-        id,
-      ]),
-    );
-    database.run("COMMIT");
-    persist();
-  } catch (error) {
-    database.run("ROLLBACK");
-    throw error;
-  }
-}
-
-export async function getDbMetadata(key: string): Promise<Uint8Array | null> {
-  return getMetadata(key);
-}
-
-export async function saveDbMetadata(
-  key: string,
-  value: Uint8Array,
-): Promise<void> {
-  return saveMetadata(key, value);
-}
+export const {
+  list: listSeedPhraseRows,
+  get: getSeedPhraseRow,
+  add: addSeedPhraseRow,
+  update: updateSeedPhraseRow,
+  delete: deleteSeedPhraseRow,
+  reorder: reorderSeedPhrases,
+} = createRowStore("seed_phrases", "phrases");
 
 export async function statusDatabaseFound(): Promise<boolean> {
   return fs.existsSync(/*turbopackIgnore: true*/ DB_PATH);

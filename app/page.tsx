@@ -1,74 +1,34 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { Lock, Eye, EyeOff, ArrowRight, Fingerprint } from "lucide-react";
 import { Navbar } from "./components/Navbar";
 import { Footer } from "./components/Footer";
 
-import SideRays from "./components/SideRays";
 import SpecularButton from "./components/SpecularButton";
-import { VaultDashboard } from "./vault/VaultDashboard";
-import { apiFetch } from "./lib/apiFetch";
+import { apiFetch, readApiResponse } from "./lib/api";
+import { getElectronAPI } from "./lib/electron";
+import {
+  fetchVaultStatus,
+  initializeVault,
+  lockVault,
+  unlockVault,
+} from "./lib/vault";
+import { scheduleIdleWork } from "./lib/browser";
 import styles from "./page.module.css";
 
-// ── API helpers ─────────────────────────────────────────────
-
-async function readApiResponse(
-  res: Response,
-): Promise<Record<string, unknown>> {
-  const body = await res.text();
-  try {
-    const data: unknown = JSON.parse(body);
-    return data && typeof data === "object"
-      ? (data as Record<string, unknown>)
-      : { detail: String(data) };
-  } catch {
-    return { detail: body || `Server returned HTTP ${res.status}` };
-  }
-}
-
-async function fetchVaultStatus(): Promise<{
-  initialized: boolean;
-  databaseRecovered: boolean;
-} | null> {
-  const res = await apiFetch("/api/status");
-  if (!res.ok) return null;
-  const data = await readApiResponse(res);
-  return {
-    initialized: data.initialized === true,
-    databaseRecovered: data.database_recovered === true,
-  };
-}
-
-async function initializeVault(password: string): Promise<void> {
-  const res = await apiFetch("/api/init", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ password }),
-  });
-  const data = await readApiResponse(res);
-  if (!res.ok)
-    throw new Error(String(data.detail || "Failed to initialize vault"));
-}
-
-async function unlockVault(password: string): Promise<void> {
-  const res = await apiFetch("/api/unlock", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ password }),
-  });
-  const data = await readApiResponse(res);
-  if (!res.ok) throw new Error(String(data.detail || "Failed to unlock vault"));
-}
-
-async function lockVault(): Promise<void> {
-  await apiFetch("/api/lock", { method: "POST" });
-}
+const SideRays = dynamic(() => import("./components/SideRays"), { ssr: false });
+const VaultDashboard = dynamic(
+  () => import("./vault/VaultDashboard").then((module) => module.VaultDashboard),
+  { loading: () => <p role="status">Opening vault...</p> },
+);
 
 // ── Component ───────────────────────────────────────────────
 
 export default function Home() {
   const [isUnlocked, setIsUnlocked] = useState(false);
+  const [ambientReady, setAmbientReady] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -79,14 +39,7 @@ export default function Home() {
   const [databaseRecoveryNotice, setDatabaseRecoveryNotice] = useState(false);
   const [isImportingDatabase, setIsImportingDatabase] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const electronAPI =
-    typeof window !== "undefined"
-      ? (
-          window as unknown as {
-            electron?: { locateDatabase?: () => Promise<string | null> };
-          }
-        ).electron
-      : undefined;
+  const electronAPI = getElectronAPI();
 
   useEffect(() => {
     fetchVaultStatus()
@@ -98,6 +51,11 @@ export default function Home() {
       })
       .catch((err) => console.error("Failed to check vault status:", err));
   }, []);
+
+  useEffect(() => {
+    if (isVaultInitialized === null || isUnlocked || ambientReady) return;
+    return scheduleIdleWork(() => setAmbientReady(true));
+  }, [isVaultInitialized, isUnlocked, ambientReady]);
 
   const handleLocateDatabase = useCallback(async () => {
     setIsImportingDatabase(true);
@@ -245,19 +203,21 @@ export default function Home() {
         <div className={styles.backgroundAura}>
           <div className={styles.baseDarkCanvas} />
           <div style={{ position: "absolute", inset: 0, opacity: 0.6 }}>
-            <SideRays
-              speed={2.5}
-              rayColor1="#EAB308"
-              rayColor2="#96c8ff"
-              intensity={2}
-              spread={2}
-              origin="top-right"
-              tilt={0}
-              saturation={1.5}
-              blend={0.75}
-              falloff={1.6}
-              opacity={1.0}
-            />
+            {ambientReady && (
+              <SideRays
+                speed={2.5}
+                rayColor1="#EAB308"
+                rayColor2="#96c8ff"
+                intensity={2}
+                spread={2}
+                origin="top-right"
+                tilt={0}
+                saturation={1.5}
+                blend={0.75}
+                falloff={1.6}
+                opacity={1.0}
+              />
+            )}
           </div>
         </div>
 

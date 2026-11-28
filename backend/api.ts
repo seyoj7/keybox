@@ -277,7 +277,7 @@ async function dispatch(request: Request): Promise<Response> {
   }
   if (path === "/api/vault-order" && method === "GET") {
     getVault();
-    const saved = await db.getDbMetadata("vault_order");
+    const saved = await db.getMetadata("vault_order");
     try {
       return json(200, saved ? JSON.parse(Buffer.from(saved).toString("utf8")) : []);
     } catch {
@@ -289,7 +289,7 @@ async function dispatch(request: Request): Promise<Response> {
     if (!Array.isArray(body.item_order) || !body.item_order.every((item) =>
       typeof item === "string" && /^(pass|phrase):\d+$/.test(item),
     )) throw new ApiError(422, "item_order must contain typed row IDs.");
-    await db.saveDbMetadata("vault_order", Buffer.from(JSON.stringify(body.item_order)));
+    await db.saveMetadata("vault_order", Buffer.from(JSON.stringify(body.item_order)));
     return json(200, { status: "updated" });
   }
   if (method === "GET" && path === "/api/profile-order") {

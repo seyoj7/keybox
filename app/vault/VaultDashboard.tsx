@@ -1,13 +1,12 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import dynamic from "next/dynamic";
 import {
   Search,
   Plus,
-  Star,
   User,
   Settings,
   Edit2,
   X as CloseIcon,
-  Image as ImageIcon,
   Eye,
   EyeOff,
   Camera,
@@ -16,85 +15,34 @@ import {
 } from "lucide-react";
 import styles from "./VaultDashboard.module.css";
 import { Navbar } from "../components/Navbar";
-import { SettingsPage } from "../settings/SettingsPage";
-import { apiFetch } from "../lib/apiFetch";
+import { apiFetch } from "../lib/api";
+import { readIconFile } from "../lib/browser";
+import {
+  buildMixedRowOrder,
+  buildProfiles,
+  fetchEntries,
+  fetchEntryDetails,
+  fetchSeedPhrases,
+  fetchSeedPhraseDetails,
+} from "../lib/vault";
+import type {
+  InlineProfileEdit,
+  Profile,
+  ProfileMetadata,
+  SeedPhraseEntry,
+  VaultEntry,
+} from "../lib/vault";
+
+const SettingsPage = dynamic(
+  () =>
+    import("../settings/SettingsPage").then((module) => module.SettingsPage),
+  { loading: () => <p role="status">Loading settings...</p> },
+);
 
 // ── Types ───────────────────────────────────────────────────
 
-interface VaultEntry {
-  id: number;
-  website: string;
-  username: string;
-  password?: string;
-  profile: string;
-  color?: string;
-  icon?: string | null;
-  created_at: string;
-  updated_at: string;
-}
-interface SeedPhraseEntry {
-  id: number;
-  name: string;
-  profile: string;
-  created_at: string;
-  updated_at: string;
-}
-interface SeedPhraseDetails extends SeedPhraseEntry {
-  phrase: string;
-}
-
-interface Profile {
-  name: string;
-  domain: string;
-  color: string;
-  icon: string | null;
-  accounts: VaultEntry[];
-  displayName: string;
-  displayIcon: string | null;
-}
-
-interface ProfileMetadata {
-  customName?: string;
-  customImage?: string;
-}
-
-interface InlineProfileEdit {
-  isNew?: boolean;
-  originalName: string;
-  name: string;
-  icon: string | null;
-}
-
 interface VaultDashboardProps {
   onLockVault: () => void;
-}
-
-// ── API helpers ─────────────────────────────────────────────
-
-async function fetchEntries(): Promise<VaultEntry[]> {
-  const res = await apiFetch("/api/entries");
-  if (res.status === 401) throw new Error("VAULT_LOCKED");
-  if (!res.ok) throw new Error("Failed to fetch entries");
-  return res.json();
-}
-
-async function fetchEntryDetails(entryId: number): Promise<VaultEntry> {
-  const res = await apiFetch(`/api/entries/${entryId}`);
-  if (!res.ok) throw new Error("Failed to fetch entry");
-  return res.json();
-}
-
-async function fetchSeedPhrases(): Promise<SeedPhraseEntry[]> {
-  const response = await apiFetch("/api/seed-phrases");
-  if (response.status === 401) throw new Error("VAULT_LOCKED");
-  if (!response.ok) throw new Error("Failed to load seed phrases");
-  return response.json();
-}
-
-async function fetchSeedPhraseDetails(id: number): Promise<SeedPhraseDetails> {
-  const response = await apiFetch(`/api/seed-phrases/${id}`);
-  if (!response.ok) throw new Error("Failed to load seed phrase");
-  return response.json();
 }
 
 // ── Component ───────────────────────────────────────────────
@@ -107,7 +55,9 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
   const [seedPhrases, setSeedPhrases] = useState<SeedPhraseEntry[]>([]);
   const [draggedPhraseId, setDraggedPhraseId] = useState<number | null>(null);
   const [dragOverPhraseId, setDragOverPhraseId] = useState<number | null>(null);
-  const [phraseDropPosition, setPhraseDropPosition] = useState<"above" | "below" | null>(null);
+  const [phraseDropPosition, setPhraseDropPosition] = useState<
+    "above" | "below" | null
+  >(null);
   const [mixedRowOrder, setMixedRowOrder] = useState<string[]>([]);
   const [phraseForm, setPhraseForm] = useState<{
     id?: number;
@@ -207,7 +157,10 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
       .then(async (response) => {
         if (!response.ok) return;
         const order: unknown = await response.json();
-        if (Array.isArray(order) && order.every((item) => typeof item === "string"))
+        if (
+          Array.isArray(order) &&
+          order.every((item) => typeof item === "string")
+        )
           setMixedRowOrder(order);
       })
       .catch((error) => console.error("Failed to load row order:", error));
@@ -215,7 +168,8 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
 
   // Auto-clear timers: wipe plaintext from state after 30 seconds
   const clearRevealedPassword = useCallback(() => {
-    if (passwordAutoClearRef.current) clearTimeout(passwordAutoClearRef.current);
+    if (passwordAutoClearRef.current)
+      clearTimeout(passwordAutoClearRef.current);
     passwordAutoClearRef.current = null;
     setRevealedPassword(null);
   }, []);
@@ -227,7 +181,8 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
   useEffect(() => {
     return () => {
       // Wipe all plaintext on unmount
-      if (passwordAutoClearRef.current) clearTimeout(passwordAutoClearRef.current);
+      if (passwordAutoClearRef.current)
+        clearTimeout(passwordAutoClearRef.current);
       if (phraseAutoClearRef.current) clearTimeout(phraseAutoClearRef.current);
     };
   }, []);
@@ -301,14 +256,17 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
       console.error("Failed to load seed phrase for editing:", error);
     }
   }, []);
-  const deleteSeedPhrase = useCallback(async (id: number) => {
-    const response = await apiFetch(`/api/seed-phrases/${id}`, {
-      method: "DELETE",
-    });
-    if (!response.ok) return;
-    setSeedPhrases((prev) => prev.filter((item) => item.id !== id));
-    if (revealedPhrase?.id === id) clearRevealedPhrase();
-  }, [revealedPhrase, clearRevealedPhrase]);
+  const deleteSeedPhrase = useCallback(
+    async (id: number) => {
+      const response = await apiFetch(`/api/seed-phrases/${id}`, {
+        method: "DELETE",
+      });
+      if (!response.ok) return;
+      setSeedPhrases((prev) => prev.filter((item) => item.id !== id));
+      if (revealedPhrase?.id === id) clearRevealedPhrase();
+    },
+    [revealedPhrase, clearRevealedPhrase],
+  );
 
   const togglePassword = useCallback(
     async (e: React.MouseEvent, id: number) => {
@@ -417,60 +375,10 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
     };
   }, []);
 
-  // Group entries by username to create profiles
-  const groupedItems = entries.reduce<Record<string, Profile>>((acc, item) => {
-    const key = item.profile || "Default";
-    if (!acc[key]) {
-      acc[key] = {
-        name: key,
-        domain: "Profile",
-        color: "#6366f1",
-        icon: null,
-        accounts: [],
-        displayName: key,
-        displayIcon: null,
-      };
-    }
-    acc[key].accounts.push(item);
-    return acc;
-  }, {});
-
-  seedPhrases.forEach((phrase) => {
-    if (!groupedItems[phrase.profile]) {
-      groupedItems[phrase.profile] = {
-        name: phrase.profile,
-        domain: "Profile",
-        color: "#6366f1",
-        icon: null,
-        accounts: [],
-        displayName: phrase.profile,
-        displayIcon: null,
-      };
-    }
-  });
-
-  const allProfiles: Profile[] = [
-    ...Object.values(groupedItems),
-    ...createdProfiles.filter((cp) => !groupedItems[cp.name]),
-  ];
-
-  const profiles: Profile[] = allProfiles
-    .map((p) => {
-      const meta = profileMetadata[p.name];
-      return {
-        ...p,
-        displayName: meta?.customName || p.name,
-        displayIcon: meta?.customImage || p.icon,
-      };
-    })
-    .sort((left, right) => {
-      const leftIndex = profileOrder.indexOf(left.name);
-      const rightIndex = profileOrder.indexOf(right.name);
-      if (leftIndex === -1 && rightIndex === -1) return 0;
-      if (leftIndex === -1) return 1;
-      if (rightIndex === -1) return -1;
-      return leftIndex - rightIndex;
-    });
+  const profiles = useMemo(
+    () => buildProfiles(entries, seedPhrases, createdProfiles, profileMetadata, profileOrder),
+    [entries, seedPhrases, createdProfiles, profileMetadata, profileOrder],
+  );
 
   const activeProfile =
     profiles.find((p) => p.name === selectedProfile?.name) || selectedProfile;
@@ -542,42 +450,40 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
     [activeProfile, draggedEntryId, entries],
   );
 
-  const mixedRowKeys = [
-    ...seedPhrases.map((item) => `phrase:${item.id}`),
-    ...entries.map((item) => `pass:${item.id}`),
-  ];
-  const orderedMixedRowKeys = [...mixedRowKeys].sort((a, b) => {
-    const aIndex = mixedRowOrder.indexOf(a);
-    const bIndex = mixedRowOrder.indexOf(b);
-    const effectiveA = aIndex < 0 ? mixedRowKeys.indexOf(a) : aIndex;
-    const effectiveB = bIndex < 0 ? mixedRowKeys.indexOf(b) : bIndex;
-    return effectiveA - effectiveB;
-  });
-  const mixedRowOrderMap = new Map(
-    orderedMixedRowKeys.map((key, index) => [key, index]),
+  const orderedMixedRowKeys = useMemo(
+    () => buildMixedRowOrder(entries, seedPhrases, mixedRowOrder),
+    [entries, seedPhrases, mixedRowOrder],
   );
-  const reorderMixedRows = useCallback(async (source: string, target: string, position: "above" | "below") => {
-    const order = [...orderedMixedRowKeys];
-    const from = order.indexOf(source);
-    const to = order.indexOf(target);
-    if (from < 0 || to < 0 || from === to) return;
-    order.splice(from, 1);
-    const targetIndex = order.indexOf(target);
-    order.splice(targetIndex + (position === "below" ? 1 : 0), 0, source);
-    const previous = mixedRowOrder;
-    setMixedRowOrder(order);
-    try {
-      const response = await apiFetch("/api/vault-order", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ item_order: order }),
-      });
-      if (!response.ok) throw new Error("Failed to save row order");
-    } catch (error) {
-      console.error("Failed to save row order:", error);
-      setMixedRowOrder(previous);
-    }
-  }, [orderedMixedRowKeys, mixedRowOrder]);
+  const mixedRowOrderMap = useMemo(
+    () => new Map(orderedMixedRowKeys.map((key, index) => [key, index])),
+    [orderedMixedRowKeys],
+  );
+
+  const reorderMixedRows = useCallback(
+    async (source: string, target: string, position: "above" | "below") => {
+      const order = [...orderedMixedRowKeys];
+      const from = order.indexOf(source);
+      const to = order.indexOf(target);
+      if (from < 0 || to < 0 || from === to) return;
+      order.splice(from, 1);
+      const targetIndex = order.indexOf(target);
+      order.splice(targetIndex + (position === "below" ? 1 : 0), 0, source);
+      const previous = mixedRowOrder;
+      setMixedRowOrder(order);
+      try {
+        const response = await apiFetch("/api/vault-order", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ item_order: order }),
+        });
+        if (!response.ok) throw new Error("Failed to save row order");
+      } catch (error) {
+        console.error("Failed to save row order:", error);
+        setMixedRowOrder(previous);
+      }
+    },
+    [orderedMixedRowKeys, mixedRowOrder],
+  );
 
   const reorderProfiles = useCallback(
     async (
@@ -732,97 +638,21 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
   }, []);
 
   const handleProfileIconFile = useCallback((file: File) => {
-    if (!file.type.startsWith("image/")) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result as string;
-      if (!result) return;
-
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        const maxSize = 128;
-        let width = img.width;
-        let height = img.height;
-
-        if (width > height) {
-          if (width > maxSize) {
-            height = Math.round((height * maxSize) / width);
-            width = maxSize;
-          }
-        } else {
-          if (height > maxSize) {
-            width = Math.round((width * maxSize) / height);
-            height = maxSize;
-          }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL(
-            file.type.includes("png") ? "image/png" : "image/jpeg",
-            0.9,
-          );
-          setInlineProfileEdit((prev) =>
-            prev ? { ...prev, icon: dataUrl } : null,
-          );
-        } else {
-          setInlineProfileEdit((prev) =>
-            prev ? { ...prev, icon: result } : null,
-          );
-        }
-      };
-      img.src = result;
-    };
-    reader.readAsDataURL(file);
+    void readIconFile(file)
+      .then((icon) => {
+        if (icon === null) return;
+        setInlineProfileEdit((previous) => previous ? { ...previous, icon } : null);
+      })
+      .catch((error) => console.error("Failed to load profile icon:", error));
   }, []);
 
   const handleTileIconFile = useCallback((file: File) => {
-    if (!file.type.startsWith("image/")) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result as string;
-      if (!result) return;
-
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement("canvas");
-        const maxSize = 128;
-        let width = img.width;
-        let height = img.height;
-
-        if (width > height) {
-          if (width > maxSize) {
-            height = Math.round((height * maxSize) / width);
-            width = maxSize;
-          }
-        } else {
-          if (height > maxSize) {
-            width = Math.round((width * maxSize) / height);
-            height = maxSize;
-          }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext("2d");
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL(
-            file.type.includes("png") ? "image/png" : "image/jpeg",
-            0.9,
-          );
-          setInlineEditData((prev) => ({ ...prev, icon: dataUrl }));
-        } else {
-          setInlineEditData((prev) => ({ ...prev, icon: result }));
-        }
-      };
-      img.src = result;
-    };
-    reader.readAsDataURL(file);
+    void readIconFile(file)
+      .then((icon) => {
+        if (icon === null) return;
+        setInlineEditData((previous) => ({ ...previous, icon }));
+      })
+      .catch((error) => console.error("Failed to load entry icon:", error));
   }, []);
 
   const handleCreateProfile = useCallback(() => {
@@ -960,7 +790,12 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
           );
 
         setInlineEditId(null);
-        setInlineEditData({ website: "", username: "", password: "", icon: null });
+        setInlineEditData({
+          website: "",
+          username: "",
+          password: "",
+          icon: null,
+        });
         // Refresh entries
         const updatedEntries = await fetchEntries();
         setEntries(updatedEntries);
@@ -1613,15 +1448,23 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
                     onDragOver={(event) => {
                       event.preventDefault();
                       event.dataTransfer.dropEffect = "move";
-                      if ((draggedPhraseId === null && draggedEntryId === null) || draggedPhraseId === item.id) return;
+                      if (
+                        (draggedPhraseId === null && draggedEntryId === null) ||
+                        draggedPhraseId === item.id
+                      )
+                        return;
                       const rect = event.currentTarget.getBoundingClientRect();
-                      const position = event.clientY < rect.top + rect.height / 2 ? "above" : "below";
+                      const position =
+                        event.clientY < rect.top + rect.height / 2
+                          ? "above"
+                          : "below";
                       setDragOverPhraseId(item.id);
                       setPhraseDropPosition(position);
                     }}
                     onDragLeave={(event) => {
                       const related = event.relatedTarget as Node | null;
-                      if (related && event.currentTarget.contains(related)) return;
+                      if (related && event.currentTarget.contains(related))
+                        return;
                       if (dragOverPhraseId === item.id) {
                         setDragOverPhraseId(null);
                         setPhraseDropPosition(null);
@@ -1629,12 +1472,18 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
                     }}
                     onDrop={(event) => {
                       event.preventDefault();
-                      const source = draggedEntryId !== null
-                        ? `pass:${draggedEntryId}`
-                        : draggedPhraseId !== null
-                          ? `phrase:${draggedPhraseId}`
-                          : null;
-                      if (source) void reorderMixedRows(source, `phrase:${item.id}`, phraseDropPosition ?? "above");
+                      const source =
+                        draggedEntryId !== null
+                          ? `pass:${draggedEntryId}`
+                          : draggedPhraseId !== null
+                            ? `phrase:${draggedPhraseId}`
+                            : null;
+                      if (source)
+                        void reorderMixedRows(
+                          source,
+                          `phrase:${item.id}`,
+                          phraseDropPosition ?? "above",
+                        );
                     }}
                     onDragEnd={() => {
                       setDraggedPhraseId(null);
@@ -1651,7 +1500,9 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
                         onClick={(event) => {
                           event.stopPropagation();
                           if (revealedPhrase?.id !== item.id) return;
-                          void navigator.clipboard.writeText(revealedPhrase.phrase);
+                          void navigator.clipboard.writeText(
+                            revealedPhrase.phrase,
+                          );
                           setFlashingPhraseId(item.id);
                           setTimeout(() => {
                             setFlashingPhraseId((current) =>
@@ -1660,12 +1511,22 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
                           }, 200);
                         }}
                         style={{
-                          cursor: revealedPhrase?.id === item.id ? "pointer" : "default",
-                          opacity: flashingPhraseId === item.id ? 0.35 : undefined,
+                          cursor:
+                            revealedPhrase?.id === item.id
+                              ? "pointer"
+                              : "default",
+                          opacity:
+                            flashingPhraseId === item.id ? 0.35 : undefined,
                         }}
-                        title={revealedPhrase?.id === item.id ? "Click to copy wallet phrase" : ""}
+                        title={
+                          revealedPhrase?.id === item.id
+                            ? "Click to copy wallet phrase"
+                            : ""
+                        }
                       >
-                        {(revealedPhrase?.id === item.id ? revealedPhrase.phrase : null) || "••••••••••••••••••••••••"}
+                        {(revealedPhrase?.id === item.id
+                          ? revealedPhrase.phrase
+                          : null) || "••••••••••••••••••••••••"}
                       </code>
                       <button
                         className={styles.tilePasswordToggleBtn}
@@ -1784,7 +1645,9 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
                             ? styles.tileDropTargetBelow
                             : ""
                         }`}
-                        style={{ order: mixedRowOrderMap.get(`pass:${item.id}`) }}
+                        style={{
+                          order: mixedRowOrderMap.get(`pass:${item.id}`),
+                        }}
                         draggable={inlineEditId !== item.id}
                         onDragStart={(event) => {
                           const currentTarget = event.currentTarget;
@@ -1824,7 +1687,8 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
                           event.preventDefault();
                           event.dataTransfer.dropEffect = "move";
                           if (
-                            (draggedEntryId === null && draggedPhraseId === null) ||
+                            (draggedEntryId === null &&
+                              draggedPhraseId === null) ||
                             draggedEntryId === item.id
                           )
                             return;
@@ -1860,14 +1724,20 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
                           const pos = dragDropPosition;
                           setDragOverEntryId(null);
                           setDragDropPosition(null);
-                          const source = draggedPhraseId !== null
-                            ? `phrase:${draggedPhraseId}`
-                            : draggedEntryId !== null
-                              ? `pass:${draggedEntryId}`
-                              : null;
+                          const source =
+                            draggedPhraseId !== null
+                              ? `phrase:${draggedPhraseId}`
+                              : draggedEntryId !== null
+                                ? `pass:${draggedEntryId}`
+                                : null;
                           if (source) {
-                            void reorderMixedRows(source, `pass:${item.id}`, pos ?? "above");
-                            if (draggedPhraseId === null) void reorderEntries(item.id, pos);
+                            void reorderMixedRows(
+                              source,
+                              `pass:${item.id}`,
+                              pos ?? "above",
+                            );
+                            if (draggedPhraseId === null)
+                              void reorderEntries(item.id, pos);
                           }
                         }}
                         onDragEnd={() => {
@@ -1945,7 +1815,9 @@ export const VaultDashboard: React.FC<VaultDashboardProps> = ({
                                 : ""
                             }
                           >
-                            {(revealedPassword?.id === item.id ? revealedPassword.password : null) ?? "••••••••"}
+                            {(revealedPassword?.id === item.id
+                              ? revealedPassword.password
+                              : null) ?? "••••••••"}
                           </span>
                           <button
                             onClick={(e) => togglePassword(e, item.id)}

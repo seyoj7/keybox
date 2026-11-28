@@ -25,19 +25,27 @@ export type VaultSeedPhrase = Omit<SeedPhraseData, "phrase"> & {
 export class Vault {
   constructor(private readonly key: Uint8Array) {}
 
-  async getEntry(id: number): Promise<VaultEntry> {
-    const row = await db.getPasswordRow(id);
-    if (!row) throw new Error(`Entry ${id} not found.`);
-    let data: EntryData;
+  private decryptData<T>(row: db.EncryptedRow): T {
     try {
-      data = JSON.parse(
-        Buffer.from(decrypt(this.key, row.nonce, row.encrypted_data)).toString(
-          "utf8",
-        ),
-      ) as EntryData;
+      return JSON.parse(
+        Buffer.from(decrypt(this.key, row.nonce, row.encrypted_data)).toString("utf8"),
+      ) as T;
     } catch {
       throw new Error("Data tampering detected or incorrect key!");
     }
+  }
+
+  private encryptData(data: EntryData | SeedPhraseData) {
+    return encrypt(
+      this.key,
+      Buffer.from(JSON.stringify({ ...data, profile: data.profile ?? "Default" })),
+    );
+  }
+
+  async getEntry(id: number): Promise<VaultEntry> {
+    const row = await db.getPasswordRow(id);
+    if (!row) throw new Error(`Entry ${id} not found.`);
+    const data = this.decryptData<EntryData>(row);
     return {
       ...data,
       profile: data.profile ?? "Default",
@@ -53,11 +61,7 @@ export class Vault {
     const result: Array<Omit<VaultEntry, "password">> = [];
     for (const row of entries) {
       try {
-        const data = JSON.parse(
-          Buffer.from(
-            decrypt(this.key, row.nonce, row.encrypted_data),
-          ).toString("utf8"),
-        ) as EntryData;
+        const data = this.decryptData<EntryData>(row);
         result.push({
           id: row.id,
           website: data.website,
@@ -76,31 +80,13 @@ export class Vault {
   }
 
   async addEntry(data: EntryData): Promise<number> {
-    const encrypted = encrypt(
-      this.key,
-      Buffer.from(
-        JSON.stringify({
-          ...data,
-          profile: data.profile ?? "Default",
-          icon: data.icon ?? null,
-        }),
-      ),
-    );
+    const encrypted = this.encryptData({ ...data, icon: data.icon ?? null });
     return db.addPasswordRow(encrypted.ciphertext, encrypted.nonce);
   }
 
   async updateEntry(id: number, data: EntryData): Promise<void> {
     await this.getEntry(id);
-    const encrypted = encrypt(
-      this.key,
-      Buffer.from(
-        JSON.stringify({
-          ...data,
-          profile: data.profile ?? "Default",
-          icon: data.icon ?? null,
-        }),
-      ),
-    );
+    const encrypted = this.encryptData({ ...data, icon: data.icon ?? null });
     await db.updatePasswordRow(id, encrypted.ciphertext, encrypted.nonce);
   }
 
@@ -112,11 +98,7 @@ export class Vault {
     const result: VaultSeedPhrase[] = [];
     for (const row of await db.listSeedPhraseRows()) {
       try {
-        const data = JSON.parse(
-          Buffer.from(
-            decrypt(this.key, row.nonce, row.encrypted_data),
-          ).toString("utf8"),
-        ) as SeedPhraseData;
+        const data = this.decryptData<SeedPhraseData>(row);
         result.push({
           id: row.id,
           name: data.name,
@@ -139,22 +121,14 @@ export class Vault {
   > {
     const row = await db.getSeedPhraseRow(id);
     if (!row) throw new Error(`Seed phrase ${id} not found.`);
-    try {
-      const data = JSON.parse(
-        Buffer.from(decrypt(this.key, row.nonce, row.encrypted_data)).toString(
-          "utf8",
-        ),
-      ) as SeedPhraseData;
-      return {
-        ...data,
-        profile: data.profile ?? "Default",
-        id,
-        created_at: row.created_at,
-        updated_at: row.updated_at,
-      };
-    } catch {
-      throw new Error("Data tampering detected or incorrect key!");
-    }
+    const data = this.decryptData<SeedPhraseData>(row);
+    return {
+      ...data,
+      profile: data.profile ?? "Default",
+      id,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    };
   }
 
   async saveSeedPhrase(
@@ -162,12 +136,7 @@ export class Vault {
     id?: number,
   ): Promise<number | void> {
     if (id !== undefined) await this.getSeedPhrase(id);
-    const encrypted = encrypt(
-      this.key,
-      Buffer.from(
-        JSON.stringify({ ...data, profile: data.profile ?? "Default" }),
-      ),
-    );
+    const encrypted = this.encryptData(data);
     if (id === undefined)
       return db.addSeedPhraseRow(encrypted.ciphertext, encrypted.nonce);
     await db.updateSeedPhraseRow(id, encrypted.ciphertext, encrypted.nonce);

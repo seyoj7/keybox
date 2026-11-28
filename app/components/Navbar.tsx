@@ -3,25 +3,11 @@
 import React, { useState, useCallback, useEffect } from "react";
 import { Minus, Square, X } from "lucide-react";
 import styles from "./Navbar.module.css";
+import { getElectronAPI } from "../lib/electron";
 
 interface NavbarProps {
   isUnlocked?: boolean;
   onLockVault?: () => void;
-}
-
-type ElectronWindowAPI = {
-  minimize: () => Promise<void>;
-  maximize: () => Promise<boolean>;
-  close: () => Promise<void>;
-  isMaximized: () => Promise<boolean>;
-  onWindowStateChanged?: (
-    callback: (state: { maximized: boolean }) => void,
-  ) => () => void;
-};
-
-function getElectronAPI(): ElectronWindowAPI | undefined {
-  if (typeof window === "undefined") return undefined;
-  return (window as Window & { electron?: ElectronWindowAPI }).electron;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({

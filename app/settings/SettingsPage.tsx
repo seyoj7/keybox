@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Navbar } from "../components/Navbar";
 import { Modal } from "../components/Modal";
 import styles from "./SettingsPage.module.css";
-import { apiFetch } from "../lib/apiFetch";
+import { apiFetch, readApiResponse } from "../lib/api";
 
 interface SettingsPageProps {
   onLockVault: () => void;
@@ -128,16 +128,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onLockVault }) => {
           new_password: newPassword,
         }),
       });
-      const data = await res.json();
+      const data = await readApiResponse(res);
       if (!res.ok) {
-        throw new Error(data.detail || "Failed to update password");
+        throw new Error(String(data.detail || "Failed to update password"));
       }
       setSuccess("Master password updated successfully!");
       setTimeout(() => {
         setIsPasswordModalOpen(false);
       }, 1500);
-    } catch (err: any) {
-      setError(err.message || "An error occurred.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "An error occurred.");
     } finally {
       setIsSubmitting(false);
     }
@@ -170,17 +170,17 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onLockVault }) => {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ new_path: newDbLocation }),
       });
-      const data = await res.json();
+      const data = await readApiResponse(res);
       if (!res.ok) {
-        throw new Error(data.detail || "Failed to update database location");
+        throw new Error(String(data.detail || "Failed to update database location"));
       }
-      setDbLocation(data.path);
+      if (typeof data.path === "string") setDbLocation(data.path);
       setSuccess("Database moved successfully!");
       setTimeout(() => {
         setIsDbModalOpen(false);
       }, 1500);
-    } catch (err: any) {
-      setError(err.message || "An error occurred.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "An error occurred.");
     } finally {
       setIsSubmitting(false);
     }

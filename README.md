@@ -27,6 +27,12 @@ npm install
 
 Return to the project root before running the npm scripts.
 
+Check TypeScript types and unused declarations with:
+
+```bash
+npm run typecheck
+```
+
 ## Run locally
 
 From the project root, launch the development desktop app:
@@ -36,6 +42,8 @@ npm run dev
 ```
 
 Electron starts the Next.js development server on loopback. Its API routes call the TypeScript backend modules in the same server process. API calls go from the renderer through Electron's IPC bridge; the API rejects requests without the per-launch token.
+
+Development mode compiles routes as needed. To assess desktop startup performance, use the packaged app built with `npm run build:windows`.
 
 ## Build the Windows app
 

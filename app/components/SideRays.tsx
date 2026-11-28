@@ -1,4 +1,3 @@
-// @ts-nocheck
 "use client";
 
 import { useRef, useEffect, useState } from "react";
@@ -59,10 +58,9 @@ const SideRays = ({
   className = "",
 }: SideRaysProps) => {
   const containerRef = useRef<HTMLDivElement>(null);
-  const uniformsRef = useRef<any>(null);
-  const rendererRef = useRef<any>(null);
+  const rendererRef = useRef<Renderer | null>(null);
   const animationIdRef = useRef<number | null>(null);
-  const meshRef = useRef<any>(null);
+  const meshRef = useRef<Mesh | null>(null);
   const cleanupFunctionRef = useRef<(() => void) | null>(null);
   const [isVisible, setIsVisible] = useState(false);
   const observerRef = useRef<IntersectionObserver | null>(null);
@@ -90,6 +88,7 @@ const SideRays = ({
 
   useEffect(() => {
     if (!isVisible || !containerRef.current) return;
+    let cancelled = false;
 
     if (cleanupFunctionRef.current) {
       cleanupFunctionRef.current();
@@ -101,7 +100,7 @@ const SideRays = ({
 
       await new Promise((resolve) => setTimeout(resolve, 10));
 
-      if (!containerRef.current) return;
+      if (cancelled || !containerRef.current) return;
 
       const renderer = new Renderer({
         dpr: Math.min(window.devicePixelRatio, 2),
@@ -202,7 +201,6 @@ void main() {
         iFalloff: { value: falloff },
         iOpacity: { value: opacity },
       };
-      uniformsRef.current = uniforms;
 
       const geometry = new Triangle(gl);
       const program = new Program(gl, {
@@ -222,13 +220,13 @@ void main() {
       };
 
       const loop = (t: number) => {
-        if (!rendererRef.current || !uniformsRef.current || !meshRef.current)
+        if (!rendererRef.current || !meshRef.current)
           return;
         uniforms.iTime.value = t * 0.001;
         try {
           renderer.render({ scene: mesh });
           animationIdRef.current = requestAnimationFrame(loop);
-        } catch (e) {
+        } catch {
           return;
         }
       };
@@ -250,10 +248,11 @@ void main() {
             const canvas = renderer.gl.canvas;
             if (canvas && canvas.parentNode)
               canvas.parentNode.removeChild(canvas);
-          } catch (e) {}
+          } catch {
+            // The context may already have been lost by the browser.
+          }
         }
         rendererRef.current = null;
-        uniformsRef.current = null;
         meshRef.current = null;
       };
     };
@@ -261,6 +260,7 @@ void main() {
     initializeWebGL();
 
     return () => {
+      cancelled = true;
       if (cleanupFunctionRef.current) {
         cleanupFunctionRef.current();
         cleanupFunctionRef.current = null;
@@ -268,36 +268,6 @@ void main() {
     };
   }, [
     isVisible,
-    speed,
-    rayColor1,
-    rayColor2,
-    intensity,
-    spread,
-    origin,
-    tilt,
-    saturation,
-    blend,
-    falloff,
-    opacity,
-  ]);
-
-  useEffect(() => {
-    if (!uniformsRef.current) return;
-    const u = uniformsRef.current;
-    u.iSpeed.value = speed;
-    u.iRayColor1.value = hexToRgb(rayColor1);
-    u.iRayColor2.value = hexToRgb(rayColor2);
-    u.iIntensity.value = intensity;
-    u.iSpread.value = spread;
-    const [flipX, flipY] = originToFlip(origin);
-    u.iFlipX.value = flipX;
-    u.iFlipY.value = flipY;
-    u.iTilt.value = tilt;
-    u.iSaturation.value = saturation;
-    u.iBlend.value = blend;
-    u.iFalloff.value = falloff;
-    u.iOpacity.value = opacity;
-  }, [
     speed,
     rayColor1,
     rayColor2,

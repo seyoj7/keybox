@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { apiFetch } from "../lib/apiFetch";
+import { apiFetch } from "../lib/api";
 
 export function PreferenceBootstrap() {
   useEffect(() => {

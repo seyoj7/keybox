@@ -1,21 +1,4 @@
-type ApiRequestOptions = {
-  method?: string;
-  headers?: Record<string, string>;
-  body?: string;
-};
-
-type ElectronApiResponse = {
-  status: number;
-  contentType: string;
-  body: string;
-};
-
-type KeyboxElectronBridge = {
-  apiRequest?: (
-    url: string,
-    options?: ApiRequestOptions,
-  ) => Promise<ElectronApiResponse>;
-};
+import { getElectronAPI, type ApiRequestOptions } from "./electron";
 
 function reportApiActivity(): void {
   if (typeof window !== "undefined") {
@@ -28,10 +11,7 @@ export async function apiFetch(
   url: string,
   options: ApiRequestOptions = {},
 ): Promise<Response> {
-  const bridge =
-    typeof window === "undefined"
-      ? undefined
-      : (window as Window & { electron?: KeyboxElectronBridge }).electron;
+  const bridge = getElectronAPI();
 
   if (!bridge?.apiRequest) {
     // Next.js handles the API route; only Electron can add the per-launch token.
@@ -48,4 +28,19 @@ export async function apiFetch(
       ? { "Content-Type": response.contentType }
       : undefined,
   });
+}
+
+/** Preserve API errors even when a local service returns plain text or HTML. */
+export async function readApiResponse(
+  response: Response,
+): Promise<Record<string, unknown>> {
+  const body = await response.text();
+  try {
+    const data: unknown = JSON.parse(body);
+    return data && typeof data === "object"
+      ? (data as Record<string, unknown>)
+      : { detail: String(data) };
+  } catch {
+    return { detail: body || `Server returned HTTP ${response.status}` };
+  }
 }
