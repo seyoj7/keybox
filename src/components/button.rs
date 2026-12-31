@@ -80,7 +80,7 @@ pub fn lock_button(ui: &mut egui::Ui, rect: Rect, label: &str) -> Response {
         StrokeKind::Inside,
     );
     p.text(
-        rect.center(),
+        Pos2::new(rect.center().x, rect.center().y - 1.0),
         egui::Align2::CENTER_CENTER,
         label,
         theme::bold_font(13.0),

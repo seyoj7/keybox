@@ -24,10 +24,16 @@ pub struct App {
     vault_key: Option<Zeroizing<[u8; KEY_LEN]>>,
     vault: vault::VaultState,
     window_size: [f32; 2],
+    window_pos: Option<[f32; 2]>,
 }
 
 impl App {
-    pub fn new(ctx: &egui::Context, window_size: [f32; 2], sidebar_width: f32) -> Self {
+    pub fn new(
+        ctx: &egui::Context,
+        window_size: [f32; 2],
+        window_pos: Option<[f32; 2]>,
+        sidebar_width: f32,
+    ) -> Self {
         let (db, is_setup_mode, error) = match Database::open(DB_PATH) {
             Ok(db) => {
                 let initialized = model::is_vault_initialized(&db).unwrap_or(false);
@@ -49,6 +55,7 @@ impl App {
             vault_key: None,
             vault: vault::VaultState::default().with_sidebar_width(sidebar_width),
             window_size,
+            window_pos,
         }
     }
 
@@ -98,7 +105,7 @@ impl App {
         self.vault.set_items(entries, phrases, &load_profiles(db));
     }
 
-    fn handle_vault_action(&mut self, action: vault::VaultAction) {
+    fn handle_vault_action(&mut self, ctx: &egui::Context, action: vault::VaultAction) {
         if action.lock_clicked {
             self.lock();
             return;
@@ -298,6 +305,16 @@ impl App {
                 changed = true;
             }
         }
+        if let Some(id) = action.copy_entry_password
+            && let Ok(entry) = v.get_entry(id)
+        {
+            ctx.copy_text(entry.password);
+        }
+        if let Some(id) = action.copy_phrase
+            && let Ok(phrase) = v.get_seed_phrase(id)
+        {
+            ctx.copy_text(phrase.phrase);
+        }
         if let Some(id) = action.toggle_reveal_entry {
             if self.vault.is_entry_revealed(id) {
                 self.vault.clear_revealed_entry(id);
@@ -340,11 +357,14 @@ impl eframe::App for App {
                 let is_max = ui.input(|i| i.viewport().maximized.unwrap_or(false));
                 if !is_max {
                     self.window_size = [full_rect.width(), full_rect.height()];
+                    if let Some(outer) = ui.input(|i| i.viewport().outer_rect) {
+                        self.window_pos = Some([outer.min.x, outer.min.y]);
+                    }
                 }
 
                 if self.unlocked {
                     let action = vault::draw(ui, full_rect, &self.logo, &mut self.vault);
-                    self.handle_vault_action(action);
+                    self.handle_vault_action(ui.ctx(), action);
                     handle_window_resize(ui, full_rect);
                     return;
                 }
@@ -397,6 +417,8 @@ impl Drop for App {
         storage::save_ui_state(&storage::UiState {
             window_width: self.window_size[0],
             window_height: self.window_size[1],
+            window_x: self.window_pos.map(|p| p[0]),
+            window_y: self.window_pos.map(|p| p[1]),
             sidebar_width: self.vault.sidebar_width(),
         });
     }

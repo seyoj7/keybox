@@ -26,6 +26,8 @@ pub struct VaultAction {
     pub delete_phrase: Option<i64>,
     pub toggle_reveal_entry: Option<i64>,
     pub toggle_reveal_phrase: Option<i64>,
+    pub copy_entry_password: Option<i64>,
+    pub copy_phrase: Option<i64>,
     pub reorder_entries: Option<Vec<i64>>,
     pub reorder_phrases: Option<Vec<i64>>,
 }
@@ -45,6 +47,7 @@ struct PhraseForm {
 
 const HOLD_ITEM_DELETE_SECS: f64 = 2.5;
 const HOLD_PROFILE_DELETE_SECS: f64 = 5.0;
+const HOLD_ROW_DRAG_SECS: f64 = 0.2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum HoldTarget {
@@ -74,6 +77,7 @@ pub struct VaultState {
     revealed_entry: Option<(i64, String)>,
     revealed_phrase: Option<(i64, String)>,
     holding_delete: Option<(HoldTarget, f64)>,
+    holding_drag: Option<(HoldTarget, f64)>,
     dragging_item: Option<HoldTarget>,
     dragging_profile: Option<String>,
     error: Option<(String, Option<f64>)>,
@@ -102,6 +106,7 @@ impl Default for VaultState {
             revealed_entry: None,
             revealed_phrase: None,
             holding_delete: None,
+            holding_drag: None,
             dragging_item: None,
             dragging_profile: None,
             error: None,
@@ -242,6 +247,7 @@ impl VaultState {
         self.pass_form = None;
         self.phrase_form = None;
         self.holding_delete = None;
+        self.holding_drag = None;
         self.error = None;
     }
 }
@@ -422,10 +428,13 @@ fn draw_sidebar(
         );
         let enter = resp.lost_focus() && child.input(|i| i.key_pressed(egui::Key::Enter));
         let esc = child.input(|i| i.key_pressed(egui::Key::Escape));
+        let clicked_outside = !plus_resp.clicked()
+            && child.input(|i| i.pointer.any_pressed())
+            && !child.rect_contains_pointer(input_rect);
         if enter && !name.trim().is_empty() {
             add_profile = Some(name.trim().to_owned());
             state.new_profile_name = None;
-        } else if esc {
+        } else if esc || clicked_outside {
             state.new_profile_name = None;
         }
         child.add_space(6.0);
@@ -451,12 +460,44 @@ fn draw_sidebar(
                 StrokeKind::Inside,
             );
 
+            let save_rect = Rect::from_center_size(
+                Pos2::new(row_rect.right() - 20.0, row_rect.center().y),
+                Vec2::splat(26.0),
+            );
+            let save_resp = child
+                .interact(
+                    save_rect,
+                    child.scope_id().with(("save_profile_btn", idx)),
+                    Sense::click(),
+                )
+                .on_hover_text("Save");
+            let save_bg = if save_resp.hovered() {
+                child.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                theme::ACCENT_HOVER
+            } else {
+                theme::ACCENT_PRIMARY
+            };
+            let sp = child.painter();
+            sp.rect_filled(save_rect, CornerRadius::same(6), save_bg);
+            let c = save_rect.center();
+            sp.add(egui::Shape::line(
+                vec![
+                    Pos2::new(c.x - 5.0, c.y + 0.5),
+                    Pos2::new(c.x - 1.5, c.y + 4.0),
+                    Pos2::new(c.x + 5.5, c.y - 3.5),
+                ],
+                Stroke::new(2.0, theme::ACCENT_BTN_TEXT),
+            ));
+
             let input_rect = Rect::from_min_max(
                 Pos2::new(row_rect.left() + 10.0, row_rect.top() + 5.0),
-                Pos2::new(row_rect.right() - 10.0, row_rect.bottom() - 5.0),
+                Pos2::new(save_rect.left() - 8.0, row_rect.bottom() - 5.0),
             );
             let mut close_edit = false;
             if let Some((orig, draft)) = state.editing_profile.as_mut() {
+                let input_id = child.scope_id().with(("edit_profile", idx));
+                let enter_before = child.memory(|m| m.has_focus(input_id))
+                    && child.input(|i| i.key_pressed(egui::Key::Enter));
                 let mut e_ui = child.new_child(
                     egui::UiBuilder::new()
                         .max_rect(input_rect)
@@ -465,15 +506,16 @@ fn draw_sidebar(
                 let resp = e_ui.add_sized(
                     input_rect.size(),
                     TextEdit::singleline(draft)
-                        .id(child.scope_id().with(("edit_profile", idx)))
+                        .id(input_id)
                         .frame(egui::Frame::NONE)
                         .align(egui::Align2::LEFT_CENTER)
                         .font(FontId::proportional(13.5))
                         .text_color(theme::TEXT_MAIN),
                 );
-                let enter = resp.lost_focus() && child.input(|i| i.key_pressed(egui::Key::Enter));
+                let enter = enter_before
+                    || (resp.lost_focus() && child.input(|i| i.key_pressed(egui::Key::Enter)));
                 let esc = child.input(|i| i.key_pressed(egui::Key::Escape));
-                if enter && !draft.trim().is_empty() {
+                if (enter || save_resp.clicked()) && !draft.trim().is_empty() {
                     rename_profile = Some((orig.clone(), draft.trim().to_owned()));
                     close_edit = true;
                 } else if esc {
@@ -572,11 +614,11 @@ fn draw_sidebar(
             .to_ascii_uppercase()
             .to_string();
         cp.text(
-            Pos2::new(icon_rect.center().x, icon_rect.center().y - 1.0),
+            Pos2::new(icon_rect.center().x, icon_rect.center().y - 1.5),
             Align2::CENTER_CENTER,
             initial,
-            theme::bold_font(12.0),
-            theme::ACCENT_BTN_TEXT,
+            theme::bold_font(13.5),
+            theme::TEXT_MAIN,
         );
         let fg = if active || resp.hovered() {
             theme::TEXT_MAIN
@@ -809,7 +851,7 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
         .auto_shrink([false, false])
         .show(&mut list_ui, |ui| {
             if let Some(form) = state.pass_form.as_mut() {
-                let (save, cancel) = draw_pass_form(ui, width, form);
+                let (save, cancel) = draw_pass_form(ui, width, form, true);
                 if save && !form.website.trim().is_empty() && !form.password.is_empty() {
                     action.add_entry = Some(EntryData {
                         website: form.website.trim().to_owned(),
@@ -830,7 +872,7 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
                 let (save, cancel) = draw_phrase_form(ui, width, form);
                 if save && !form.name.trim().is_empty() && !form.phrase.trim().is_empty() {
                     action.add_phrase = Some(SeedPhraseData {
-                        name: form.name.trim().to_owned(),
+                        name: shorten_wallet_address(&form.name),
                         phrase: form.phrase.trim().to_owned(),
                         profile: state.selected_profile.clone(),
                     });
@@ -888,7 +930,7 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
                 {
                     let mut close = false;
                     if let Some((id, form)) = state.editing_entry.as_mut() {
-                        let (save, cancel) = draw_pass_form(ui, width, form);
+                        let (save, cancel) = draw_pass_form(ui, width, form, false);
                         if save && !form.website.trim().is_empty() && !form.password.is_empty() {
                             action.update_entry = Some((
                                 *id,
@@ -918,7 +960,7 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
                     .as_ref()
                     .filter(|(id, _)| *id == entry.id)
                     .map(|(_, pw)| pw.as_str());
-                let (toggle, edit, delete, drop_above) = draw_item_row(
+                let (copy_secret, toggle, edit, delete, drop_above) = draw_item_row(
                     ui,
                     width,
                     HoldTarget::Entry(entry.id),
@@ -926,8 +968,12 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
                     &entry.username,
                     revealed.unwrap_or("••••••••••••"),
                     &mut state.holding_delete,
+                    &mut state.holding_drag,
                     &mut state.dragging_item,
                 );
+                if copy_secret {
+                    action.copy_entry_password = Some(entry.id);
+                }
                 if toggle {
                     action.toggle_reveal_entry = Some(entry.id);
                 }
@@ -961,7 +1007,7 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
                             action.update_phrase = Some((
                                 *id,
                                 SeedPhraseData {
-                                    name: form.name.trim().to_owned(),
+                                    name: shorten_wallet_address(&form.name),
                                     phrase: form.phrase.trim().to_owned(),
                                     profile: phrase.profile.clone(),
                                 },
@@ -983,7 +1029,7 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
                     .as_ref()
                     .filter(|(id, _)| *id == phrase.id)
                     .map(|(_, text)| text.as_str());
-                let (toggle, edit, delete, drop_above) = draw_item_row(
+                let (copy_secret, toggle, edit, delete, drop_above) = draw_item_row(
                     ui,
                     width,
                     HoldTarget::Phrase(phrase.id),
@@ -991,8 +1037,12 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
                     "",
                     revealed.unwrap_or("•••• •••• •••• ••••"),
                     &mut state.holding_delete,
+                    &mut state.holding_drag,
                     &mut state.dragging_item,
                 );
+                if copy_secret {
+                    action.copy_phrase = Some(phrase.id);
+                }
                 if toggle {
                     action.toggle_reveal_phrase = Some(phrase.id);
                 }
@@ -1014,13 +1064,19 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
 
             if ui.input(|i| i.pointer.any_released()) {
                 state.dragging_item = None;
+                state.holding_drag = None;
             }
         });
 
     action
 }
 
-fn draw_pass_form(ui: &mut egui::Ui, width: f32, form: &mut PassForm) -> (bool, bool) {
+fn draw_pass_form(
+    ui: &mut egui::Ui,
+    width: f32,
+    form: &mut PassForm,
+    mask_password: bool,
+) -> (bool, bool) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 58.0), Sense::hover());
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(12), theme::BG_SURFACE);
@@ -1060,7 +1116,7 @@ fn draw_pass_form(ui: &mut egui::Ui, width: f32, form: &mut PassForm) -> (bool, 
         "pass_secret",
         "Password",
         &mut form.password,
-        true,
+        mask_password,
     );
 
     let (save, cancel) =
@@ -1134,10 +1190,13 @@ fn draw_inline_input(
             .max_rect(inner)
             .layout(egui::Layout::left_to_right(egui::Align::Center)),
     );
+    let input_id = ui.scope_id().with(id);
+    let enter_pressed = ui.memory(|m| m.has_focus(input_id))
+        && ui.input(|i| i.key_pressed(egui::Key::Enter));
     let resp = child.add_sized(
         inner.size(),
         TextEdit::singleline(value)
-            .id(ui.scope_id().with(id))
+            .id(input_id)
             .password(masked)
             .frame(egui::Frame::NONE)
             .align(egui::Align2::LEFT_CENTER)
@@ -1149,7 +1208,7 @@ fn draw_inline_input(
                     .color(theme::TEXT_DIM),
             ),
     );
-    resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
+    enter_pressed || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
 }
 
 fn draw_form_buttons(ui: &mut egui::Ui, right_center: Pos2, prefix: &str) -> (bool, bool) {
@@ -1210,6 +1269,17 @@ fn draw_form_buttons(ui: &mut egui::Ui, right_center: Pos2, prefix: &str) -> (bo
     (save_resp.clicked(), cancel_resp.clicked())
 }
 
+fn shorten_wallet_address(addr: &str) -> String {
+    let trimmed = addr.trim();
+    let chars: Vec<char> = trimmed.chars().collect();
+    if chars.len() <= 9 {
+        return trimmed.to_owned();
+    }
+    let start: String = chars[..4].iter().collect();
+    let end: String = chars[chars.len() - 5..].iter().collect();
+    format!("{start}...{end}")
+}
+
 fn move_id(ids: &[i64], src: i64, target: i64, above: bool) -> Option<Vec<i64>> {
     if src == target {
         return None;
@@ -1230,21 +1300,40 @@ fn draw_item_row(
     subtitle: &str,
     secret_display: &str,
     holding_delete: &mut Option<(HoldTarget, f64)>,
+    holding_drag: &mut Option<(HoldTarget, f64)>,
     dragging_item: &mut Option<HoldTarget>,
-) -> (bool, bool, bool, Option<(i64, bool)>) {
+) -> (bool, bool, bool, bool, Option<(i64, bool)>) {
     let id = match target {
         HoldTarget::Entry(i) => ("entry", i),
         HoldTarget::Phrase(i) => ("phrase", i),
         HoldTarget::Profile(i) => ("profile", i as i64),
     };
-    let (row_rect, resp) = ui.allocate_exact_size(Vec2::new(width, 58.0), Sense::drag());
+    let (row_rect, resp) = ui.allocate_exact_size(Vec2::new(width, 58.0), Sense::click_and_drag());
 
-    if resp.drag_started_by(egui::PointerButton::Primary) {
-        *dragging_item = Some(target);
+    let now = ui.input(|i| i.time);
+    let pointer_down = resp.is_pointer_button_down_on();
+    if dragging_item.is_none() {
+        let is_this_holding = holding_drag.is_some_and(|(t, _)| t == target);
+        if pointer_down && !is_this_holding {
+            *holding_drag = Some((target, now));
+            ui.ctx().request_repaint();
+        } else if !pointer_down && is_this_holding {
+            *holding_drag = None;
+        } else if let Some((t, start)) = *holding_drag
+            && t == target
+            && pointer_down
+        {
+            if now - start >= HOLD_ROW_DRAG_SECS {
+                *dragging_item = Some(target);
+                *holding_drag = None;
+            } else {
+                ui.ctx().request_repaint();
+            }
+        }
     }
     let is_dragging_self = *dragging_item == Some(target);
-    if is_dragging_self {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    if is_dragging_self || holding_drag.is_some_and(|(t, _)| t == target) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
 
     let mut drop_event: Option<(i64, bool)> = None;
@@ -1337,16 +1426,52 @@ fn draw_item_row(
         theme::TEXT_MAIN,
         false,
     );
+    let mut copy_secret = false;
     if !subtitle.is_empty() {
         let user_cx = content_left + title_w + col_gap + field_w * 0.5;
         let secret_cx = content_left + title_w + col_gap * 2.0 + field_w * 1.5;
+
+        let user_rect = Rect::from_center_size(Pos2::new(user_cx, cy), Vec2::new(field_w, 28.0));
+        let user_resp = ui
+            .interact(user_rect, ui.scope_id().with((id, "copy_user")), Sense::click())
+            .on_hover_text("Click to copy username");
+        let user_col = if user_resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            theme::TEXT_MAIN
+        } else {
+            theme::TEXT_MUTED
+        };
+        if user_resp.clicked() {
+            ui.ctx().copy_text(subtitle.to_owned());
+        }
+
+        let secret_rect =
+            Rect::from_center_size(Pos2::new(secret_cx, cy), Vec2::new(field_w, 28.0));
+        let secret_resp = ui
+            .interact(
+                secret_rect,
+                ui.scope_id().with((id, "copy_secret")),
+                Sense::click(),
+            )
+            .on_hover_text("Click to copy password");
+        if secret_resp.clicked() {
+            copy_secret = true;
+        }
+        let secret_col = if secret_resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            theme::TEXT_MAIN
+        } else {
+            theme::TEXT_MUTED
+        };
+
+        let rp = ui.painter();
         paint_clipped_text(
             rp,
             Pos2::new(user_cx, cy - 2.0),
             field_w,
             subtitle,
             FontId::proportional(14.0),
-            theme::TEXT_MUTED,
+            user_col,
             true,
         );
         paint_clipped_text(
@@ -1355,19 +1480,57 @@ fn draw_item_row(
             field_w,
             secret_display,
             FontId::monospace(12.5),
-            theme::TEXT_MUTED,
+            secret_col,
             true,
         );
     } else {
+        let addr_rect = Rect::from_min_size(
+            Pos2::new(content_left, cy - 14.0),
+            Vec2::new(title_w, 28.0),
+        );
+        let addr_resp = ui
+            .interact(
+                addr_rect,
+                ui.scope_id().with((id, "copy_addr")),
+                Sense::click(),
+            )
+            .on_hover_text("Click to copy wallet address");
+        if addr_resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if addr_resp.clicked() {
+            ui.ctx().copy_text(title.to_owned());
+        }
+
         let phrase_left = content_left + title_w + col_gap;
         let phrase_w = (content_right - phrase_left).max(20.0);
+        let phrase_rect = Rect::from_min_size(
+            Pos2::new(phrase_left, cy - 14.0),
+            Vec2::new(phrase_w, 28.0),
+        );
+        let phrase_resp = ui
+            .interact(
+                phrase_rect,
+                ui.scope_id().with((id, "copy_phrase")),
+                Sense::click(),
+            )
+            .on_hover_text("Click to copy seed phrase");
+        if phrase_resp.clicked() {
+            copy_secret = true;
+        }
+        let phrase_col = if phrase_resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            theme::TEXT_MAIN
+        } else {
+            theme::TEXT_MUTED
+        };
         paint_clipped_text(
-            rp,
+            ui.painter(),
             Pos2::new(phrase_left + phrase_w * 0.5, cy + 0.5),
             phrase_w,
             secret_display,
             FontId::monospace(12.5),
-            theme::TEXT_MUTED,
+            phrase_col,
             true,
         );
     }
@@ -1398,7 +1561,11 @@ fn draw_item_row(
     paint_pencil_icon(ui.painter(), edit_rect.center(), edit_col);
 
     let del_clicked = draw_hold_delete_button(ui, del_rect, target, id, holding_delete);
+    if is_dragging_self {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
     (
+        copy_secret,
         eye_resp.clicked(),
         edit_resp.clicked(),
         del_clicked,
@@ -1824,7 +1991,10 @@ fn draw_add_button(ui: &mut egui::Ui, rect: Rect, id: &str, label: &str) -> bool
         theme::ACCENT_BTN_TEXT,
     );
     p.galley(
-        Pos2::new(start_x + 16.0, rect.center().y - galley.size().y * 0.5),
+        Pos2::new(
+            start_x + 16.0,
+            rect.center().y - galley.size().y * 0.5 - 1.0,
+        ),
         galley,
         theme::ACCENT_BTN_TEXT,
     );

@@ -19,15 +19,24 @@ fn main() -> eframe::Result {
         ],
         None => WINDOW_DEFAULT,
     };
+    let window_pos = saved
+        .and_then(|s| s.window_x.zip(s.window_y))
+        .map(|(x, y)| [x, y]);
     let sidebar_width = saved.map_or(theme::SIDEBAR_WIDTH, |s| s.sidebar_width);
 
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title("Keybox")
+        .with_inner_size(window_size)
+        .with_min_inner_size(WINDOW_MIN)
+        .with_max_inner_size(WINDOW_MAX)
+        .with_decorations(false);
+    if let Some(pos) = window_pos {
+        viewport = viewport.with_position(pos);
+    }
+
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Keybox")
-            .with_inner_size(window_size)
-            .with_min_inner_size(WINDOW_MIN)
-            .with_max_inner_size(WINDOW_MAX)
-            .with_decorations(false),
+        viewport,
+        centered: window_pos.is_none(),
         ..Default::default()
     };
     eframe::run_native(
@@ -41,6 +50,7 @@ fn main() -> eframe::Result {
             Ok(Box::new(app::App::new(
                 &cc.egui_ctx,
                 window_size,
+                window_pos,
                 sidebar_width,
             )))
         }),

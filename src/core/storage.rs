@@ -12,6 +12,10 @@ const UI_STATE_PATH: &str = "ui.json";
 pub struct UiState {
     pub window_width: f32,
     pub window_height: f32,
+    #[serde(default)]
+    pub window_x: Option<f32>,
+    #[serde(default)]
+    pub window_y: Option<f32>,
     pub sidebar_width: f32,
 }
 
