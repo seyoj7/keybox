@@ -48,19 +48,17 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let res = vec2<f32>(u.width, u.height);
     let uv = pos.xy / max(res, vec2<f32>(1.0));
 
-    // Base radial dark gradient (matches app/page.module.css)
-    let grad_inner = vec3<f32>(0.0510, 0.0706, 0.1098); // #0d121c
-    let grad_mid   = vec3<f32>(0.0314, 0.0392, 0.0588); // #080a0f
-    let grad_outer = vec3<f32>(0.0196, 0.0235, 0.0353); // #050609
+    let grad_inner = vec3<f32>(0.0510, 0.0706, 0.1098);
+    let grad_mid   = vec3<f32>(0.0314, 0.0392, 0.0588);
+    let grad_outer = vec3<f32>(0.0196, 0.0235, 0.0353);
     let rel_uv = (uv - vec2<f32>(0.5, 0.3)) * vec2<f32>(1.0, 1.0 / 0.85);
     let g = clamp(length(rel_uv) * 1.45, 0.0, 1.0);
     var base = mix(grad_inner, grad_mid, clamp(g / 0.65, 0.0, 1.0));
     base = mix(base, grad_outer, clamp((g - 0.65) / 0.35, 0.0, 1.0));
 
-    // Exact SideRays.tsx parameters from app/page.tsx
     let speed = 2.5;
-    let ray_color_1 = vec3<f32>(0.9176, 0.7020, 0.0314); // #EAB308
-    let ray_color_2 = vec3<f32>(0.5882, 0.7843, 1.0000); // #96c8ff
+    let ray_color_1 = vec3<f32>(0.9176, 0.7020, 0.0314);
+    let ray_color_2 = vec3<f32>(0.5882, 0.7843, 1.0000);
     let intensity = 2.0;
     let spread = 2.0;
     let saturation = 1.5;
@@ -68,7 +66,6 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let falloff = 1.6;
     let opacity = 0.6;
 
-    // Top-right origin in top-down screen coordinates (matches WebGL flipped Y)
     let coord = pos.xy;
     let ray_pos = vec2<f32>(res.x * 1.1, -0.5 * res.y);
 

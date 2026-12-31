@@ -12,7 +12,6 @@ pub const NONCE_LEN: usize = 12;
 pub const KEY_LEN: usize = 32;
 pub const TAG_LEN: usize = 16;
 
-// Exact Argon2id parameters from Keybox backend/crypto.ts
 const ARGON2_MEMORY_KIB: u32 = 65_536;
 const ARGON2_ITERATIONS: u32 = 3;
 const ARGON2_PARALLELISM: u32 = 4;
@@ -60,9 +59,10 @@ pub fn derive_key(password: &str, salt: &[u8]) -> Result<Zeroizing<[u8; KEY_LEN]
     Ok(key)
 }
 
-/// Encrypts `plaintext` with AES-256-GCM and a fresh random 12-byte nonce.
-/// Returns `(ciphertext_with_tag, nonce)` matching Keybox `backend/crypto.ts`.
-pub fn encrypt(key: &[u8; KEY_LEN], plaintext: &[u8]) -> Result<(Vec<u8>, [u8; NONCE_LEN]), CryptoError> {
+pub fn encrypt(
+    key: &[u8; KEY_LEN],
+    plaintext: &[u8],
+) -> Result<(Vec<u8>, [u8; NONCE_LEN]), CryptoError> {
     let mut nonce = [0u8; NONCE_LEN];
     OsRng.fill_bytes(&mut nonce);
 
@@ -73,7 +73,6 @@ pub fn encrypt(key: &[u8; KEY_LEN], plaintext: &[u8]) -> Result<(Vec<u8>, [u8; N
     Ok((ciphertext, nonce))
 }
 
-/// Decrypts AES-256-GCM `ciphertext` (with appended 16-byte tag) using `key` and `nonce`.
 pub fn decrypt(
     key: &[u8; KEY_LEN],
     nonce: &[u8],

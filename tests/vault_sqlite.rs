@@ -58,7 +58,10 @@ fn password_and_seed_phrase_crud() {
         })
         .expect("add phrase");
     assert_eq!(vault.list_seed_phrases().unwrap().len(), 1);
-    assert_eq!(vault.get_seed_phrase(pid).unwrap().phrase, "alpha beta gamma");
+    assert_eq!(
+        vault.get_seed_phrase(pid).unwrap().phrase,
+        "alpha beta gamma"
+    );
 
     vault
         .update_seed_phrase(
@@ -91,7 +94,8 @@ fn reorder_rows_and_invalid_reorder() {
     let b = db.add_row(Table::Passwords, b"b", b"123456789012").unwrap();
     let c = db.add_row(Table::Passwords, b"c", b"123456789012").unwrap();
 
-    db.reorder_rows(Table::Passwords, &[c, a, b]).expect("reorder");
+    db.reorder_rows(Table::Passwords, &[c, a, b])
+        .expect("reorder");
     let ids: Vec<i64> = db
         .list_rows(Table::Passwords)
         .unwrap()

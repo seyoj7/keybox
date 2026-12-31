@@ -6,7 +6,6 @@ use eframe::egui::{
 use crate::components::button;
 use crate::theme;
 
-/// Draws the centered login (lock) screen. Returns `true` when the user submits Unlock/Create.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     ui: &mut egui::Ui,
@@ -24,12 +23,20 @@ pub fn draw(
         .min(ui.available_width() - 40.0 * s)
         .max(240.0);
 
-    let confirm_h = if is_setup_mode { (52.0 + 14.0) * s } else { 0.0 };
+    let confirm_h = if is_setup_mode {
+        (52.0 + 14.0) * s
+    } else {
+        0.0
+    };
     let error_h = if error.is_some() { 38.0 * s } else { 14.0 * s };
     let est_h = (40.0 + 2.0 + 40.0 + 12.0 + 22.0 + 36.0 + 52.0 + 52.0) * s
         + confirm_h
         + error_h
-        + if is_setup_mode { 0.0 } else { (28.0 + 18.0 + 24.0 + 70.0) * s };
+        + if is_setup_mode {
+            0.0
+        } else {
+            (28.0 + 18.0 + 24.0 + 70.0) * s
+        };
     let top_pad = ((available_h - est_h) * 0.38).max(8.0 * s);
 
     ui.add_space(top_pad);
@@ -66,8 +73,15 @@ pub fn draw(
     } else {
         "Master Password"
     };
-    let (mut submitted_enter, mut changed) =
-        draw_password_field(ui, form_w, s, "master_password_input", hint, password, show_password);
+    let (mut submitted_enter, mut changed) = draw_password_field(
+        ui,
+        form_w,
+        s,
+        "master_password_input",
+        hint,
+        password,
+        show_password,
+    );
 
     if is_setup_mode {
         ui.add_space(14.0 * s);
@@ -235,8 +249,10 @@ fn draw_divider(ui: &mut egui::Ui, width: f32, s: f32) {
 }
 
 fn draw_windows_hello_card(ui: &mut egui::Ui, width: f32, s: f32) {
-    let (rect, _) =
-        ui.allocate_exact_size(Vec2::new(width, theme::HELLO_CARD_HEIGHT * s), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(width, theme::HELLO_CARD_HEIGHT * s),
+        Sense::hover(),
+    );
     let radius = (theme::RADIUS_CARD as f32 * s).round() as u8;
     let p = ui.painter();
 
@@ -293,7 +309,6 @@ fn paint_lock_icon(p: &egui::Painter, rect: Rect, color: Color32) {
 }
 
 fn paint_eye_icon(p: &egui::Painter, rect: Rect, open: bool, color: Color32) {
-    // Exact Lucide Eye / EyeOff silhouette scaled from 24x24 viewbox
     let c = rect.center();
     let s = rect.width() / 24.0;
     let pt = |x: f32, y: f32| Pos2::new(c.x + (x - 12.0) * s, c.y + (y - 12.0) * s);

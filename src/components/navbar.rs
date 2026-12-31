@@ -62,8 +62,6 @@ pub fn draw_drag_region(ui: &mut egui::Ui, rect: Rect, id: &str) {
     }
 }
 
-/// Draws Lock Vault (when unlocked) + minimize, maximize, close buttons aligned to `rect`'s right edge.
-/// Returns `true` if "Lock Vault" was clicked.
 pub fn draw_window_controls(ui: &mut egui::Ui, rect: Rect, unlocked: bool) -> bool {
     let btn_size = Vec2::new(32.0, 28.0);
     let cy = rect.center().y;

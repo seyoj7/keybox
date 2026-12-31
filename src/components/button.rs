@@ -4,7 +4,6 @@ use eframe::egui::{
 
 use crate::theme;
 
-/// Primary full-width accent button with a trailing right arrow (matches "Unlock Vault →").
 pub fn primary_button(ui: &mut egui::Ui, width: f32, label: &str, scale: f32) -> Response {
     let height = theme::CONTROL_HEIGHT * scale;
     let radius = (theme::RADIUS_BUTTON as f32 * scale).round() as u8;
@@ -59,7 +58,6 @@ pub fn primary_button(ui: &mut egui::Ui, width: f32, label: &str, scale: f32) ->
     resp
 }
 
-/// Secondary navbar button used to lock an unlocked vault.
 pub fn lock_button(ui: &mut egui::Ui, rect: Rect, label: &str) -> Response {
     let resp = ui.interact(rect, ui.scope_id().with("lock_vault_btn"), Sense::click());
     let bg = if resp.hovered() {
@@ -95,7 +93,6 @@ pub fn lock_button(ui: &mut egui::Ui, rect: Rect, label: &str) -> Response {
     resp
 }
 
-/// Titlebar window control button (minimize, maximize, close).
 pub fn window_control_button(
     ui: &mut egui::Ui,
     rect: Rect,

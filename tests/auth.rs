@@ -1,6 +1,4 @@
-use keybox_rs::core::model::{
-    self, EntryData, SeedPhraseData, Vault, VaultError,
-};
+use keybox_rs::core::model::{self, EntryData, SeedPhraseData, Vault, VaultError};
 use keybox_rs::core::storage::Database;
 use std::fs;
 use std::path::PathBuf;
@@ -74,7 +72,10 @@ fn change_master_password_reencrypts_all_data() {
     ));
 
     let reopened = Vault::new(&db, new_key);
-    assert_eq!(reopened.get_entry(entry_id).unwrap().password, "entry-secret");
+    assert_eq!(
+        reopened.get_entry(entry_id).unwrap().password,
+        "entry-secret"
+    );
     assert_eq!(
         reopened.get_seed_phrase(phrase_id).unwrap().phrase,
         "one two three four"

@@ -5,16 +5,11 @@ const fn pm(c: u8, a: u8) -> u8 {
     ((c as u16 * a as u16 + 127) / 255) as u8
 }
 
-/// Const premultiplied-alpha helper (matches `Color32::from_rgba_unmultiplied` for sRGB bytes).
 const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
     Color32::from_rgba_premultiplied(pm(r, a), pm(g, a), pm(b, a), a)
 }
 
-// ── Background ──────────────────────────────────────────────
-
 pub const GRAD_OUTER: Color32 = Color32::from_rgb(0x05, 0x06, 0x09);
-
-// ── Surfaces ────────────────────────────────────────────────
 
 pub const BG_SIDEBAR: Color32 = Color32::from_rgb(0x11, 0x14, 0x1d);
 pub const BG_CONTENT: Color32 = Color32::from_rgb(0x0d, 0x11, 0x17);
@@ -34,33 +29,25 @@ pub const DELETE_RING_BG: Color32 = rgba(239, 68, 68, 51);
 
 pub const PRIMARY_BTN_BORDER: Color32 = rgba(255, 255, 255, 45);
 
-// ── Borders ─────────────────────────────────────────────────
-
 pub const BORDER_SUBTLE: Color32 = rgba(255, 255, 255, 13);
 pub const BORDER_MEDIUM: Color32 = Color32::from_rgba_premultiplied(20, 20, 20, 20);
 pub const BORDER_STRONG: Color32 = Color32::from_rgba_premultiplied(26, 26, 26, 26);
 pub const BORDER_FOCUS: Color32 = Color32::from_rgba_premultiplied(65, 70, 124, 128);
 pub const BORDER_HELLO: Color32 = Color32::from_rgb(0x26, 0x31, 0x47);
 
-// ── Accent ──────────────────────────────────────────────────
-
 pub const ACCENT_PRIMARY: Color32 = Color32::from_rgb(0x81, 0x8c, 0xf8);
 pub const ACCENT_PRIMARY_DIM: Color32 = rgba(0x81, 0x8c, 0xf8, 158);
 pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x94, 0x9e, 0xf9);
 pub const ACCENT_BTN_TEXT: Color32 = Color32::from_rgb(0x0b, 0x0f, 0x1a);
 
-// ── Profile Colors ──────────────────────────────────────────
-
 pub const PROFILE_COLORS: [Color32; 6] = [
-    Color32::from_rgb(0x81, 0x8c, 0xf8), // indigo
-    Color32::from_rgb(0x10, 0xb9, 0x81), // emerald
-    Color32::from_rgb(0xf5, 0x9e, 0x0b), // amber
-    Color32::from_rgb(0xec, 0x48, 0x99), // pink
-    Color32::from_rgb(0x06, 0xb6, 0xd4), // cyan
-    Color32::from_rgb(0xf9, 0x73, 0x16), // orange
+    Color32::from_rgb(0x81, 0x8c, 0xf8),
+    Color32::from_rgb(0x10, 0xb9, 0x81),
+    Color32::from_rgb(0xf5, 0x9e, 0x0b),
+    Color32::from_rgb(0xec, 0x48, 0x99),
+    Color32::from_rgb(0x06, 0xb6, 0xd4),
+    Color32::from_rgb(0xf9, 0x73, 0x16),
 ];
-
-// ── Text ────────────────────────────────────────────────────
 
 pub const TEXT_MAIN: Color32 = Color32::WHITE;
 pub const TEXT_MAIN_DIM: Color32 = rgba(255, 255, 255, 158);
@@ -70,11 +57,7 @@ pub const TEXT_DIM: Color32 = Color32::from_rgb(0x52, 0x5e, 0x73);
 pub const TEXT_FOOTER: Color32 = Color32::from_rgb(0x5b, 0x65, 0x77);
 pub const TEXT_ERROR: Color32 = Color32::from_rgb(0xef, 0x44, 0x44);
 
-// ── Window Controls ─────────────────────────────────────────
-
 pub const CLOSE_HOVER: Color32 = Color32::from_rgb(0xe8, 0x11, 0x23);
-
-// ── Layout & Spacing ────────────────────────────────────────
 
 pub const NAVBAR_HEIGHT: f32 = 60.0;
 pub const FOOTER_HEIGHT: f32 = 56.0;
@@ -89,8 +72,6 @@ pub const RADIUS_BUTTON: u8 = 14;
 pub const RADIUS_CARD: u8 = 16;
 pub const RADIUS_LOCK_BTN: u8 = 8;
 pub const RADIUS_WINDOW_BTN: u8 = 6;
-
-// ── Fonts ───────────────────────────────────────────────────
 
 pub const BOLD_FONT: &str = "bold";
 

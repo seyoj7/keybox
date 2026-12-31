@@ -8,8 +8,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const UI_STATE_PATH: &str = "ui.json";
 
-// ── UI State (ui.json) ──────────────────────────────────────
-
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct UiState {
     pub window_width: f32,
@@ -27,8 +25,6 @@ pub fn save_ui_state(state: &UiState) {
         let _ = fs::write(UI_STATE_PATH, json);
     }
 }
-
-// ── SQLite Vault Storage (matches Keybox backend/db.ts) ─────
 
 #[derive(Debug)]
 pub enum DbError {

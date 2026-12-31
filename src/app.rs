@@ -173,7 +173,10 @@ impl App {
                             );
                         }
                     }
-                    if let Some(slot) = profiles.iter_mut().find(|p| p.eq_ignore_ascii_case(&old_name)) {
+                    if let Some(slot) = profiles
+                        .iter_mut()
+                        .find(|p| p.eq_ignore_ascii_case(&old_name))
+                    {
                         *slot = trimmed.to_owned();
                     } else {
                         profiles.push(trimmed.to_owned());
@@ -425,7 +428,10 @@ fn has_duplicate_phrase(v: &Vault<'_>, phrase: &SeedPhraseData, exclude_id: Opti
         .filter(|s| exclude_id != Some(s.id) && s.name.trim().eq_ignore_ascii_case(name))
         .any(|s| {
             v.get_seed_phrase(s.id).is_ok_and(|existing| {
-                existing.phrase.split_whitespace().eq(phrase.phrase.split_whitespace())
+                existing
+                    .phrase
+                    .split_whitespace()
+                    .eq(phrase.phrase.split_whitespace())
             })
         })
 }
@@ -459,6 +465,7 @@ fn handle_window_resize(ui: &mut egui::Ui, rect: Rect) {
 
     ui.ctx().set_cursor_icon(cursor);
     if ui.input(|i| i.pointer.button_pressed(egui::PointerButton::Primary)) {
-        ui.ctx().send_viewport_cmd(ViewportCommand::BeginResize(dir));
+        ui.ctx()
+            .send_viewport_cmd(ViewportCommand::BeginResize(dir));
     }
 }

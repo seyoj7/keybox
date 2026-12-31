@@ -50,8 +50,6 @@ impl From<DbError> for VaultError {
     }
 }
 
-// ── Entry & Seed Phrase Types (matches backend/vault.ts) ────
-
 fn default_profile() -> String {
     DEFAULT_PROFILE.to_owned()
 }
@@ -121,8 +119,6 @@ pub struct SeedPhraseEntry {
     pub updated_at: String,
 }
 
-// ── Auth (matches backend/auth.ts) ──────────────────────────
-
 pub fn is_vault_initialized(db: &Database) -> Result<bool, VaultError> {
     Ok(db.get_metadata(META_SALT)?.is_some())
 }
@@ -150,7 +146,8 @@ pub fn unlock_vault(db: &Database, password: &str) -> Result<Zeroizing<[u8; KEY_
     };
 
     let key = crypto::derive_key(password, &salt)?;
-    let decrypted = crypto::decrypt(&key, &nonce, &token).map_err(|_| VaultError::InvalidPassword)?;
+    let decrypted =
+        crypto::decrypt(&key, &nonce, &token).map_err(|_| VaultError::InvalidPassword)?;
     if decrypted.as_slice() != VERIFICATION_TOKEN {
         return Err(VaultError::InvalidPassword);
     }
@@ -208,8 +205,6 @@ pub fn change_master_password(
 
     Ok(new_vault.into_key())
 }
-
-// ── Encrypted Vault CRUD (matches backend/vault.ts) ─────────
 
 pub struct Vault<'a> {
     db: &'a Database,
@@ -281,7 +276,9 @@ impl<'a> Vault<'a> {
     pub fn update_entry(&self, id: i64, data: &EntryData) -> Result<(), VaultError> {
         let _ = self.get_entry(id)?;
         let (ciphertext, nonce) = self.encrypt_json(data)?;
-        Ok(self.db.update_row(Table::Passwords, id, &ciphertext, &nonce)?)
+        Ok(self
+            .db
+            .update_row(Table::Passwords, id, &ciphertext, &nonce)?)
     }
 
     pub fn delete_entry(&self, id: i64) -> Result<(), VaultError> {
