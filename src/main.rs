@@ -1,10 +1,7 @@
 mod app;
-mod components;
-mod screens;
-mod theme;
 
 use eframe::egui;
-use keybox_rs::core;
+use keybox_rs::{components, core, theme};
 
 const WINDOW_MIN: [f32; 2] = [900.0, 600.0];
 const WINDOW_MAX: [f32; 2] = [1920.0, 1080.0];

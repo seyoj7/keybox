@@ -1,15 +1,17 @@
 use eframe::egui::{self, CursorIcon, Pos2, Rect, ResizeDirection, Vec2, ViewportCommand};
+use std::time::{Duration, Instant};
 use zeroize::{Zeroize, Zeroizing};
 
-use crate::components::{footer, navbar, side_rays};
-use crate::core::crypto::KEY_LEN;
-use crate::core::model::{self, EntryData, SeedPhraseData, Vault};
-use crate::core::storage::{self, Database, Table};
-use crate::screens::{login, vault};
-use crate::theme;
+use keybox_rs::components::{footer, navbar, side_rays};
+use keybox_rs::core::crypto::KEY_LEN;
+use keybox_rs::core::model::{self, EntryData, SeedPhraseData, Vault};
+use keybox_rs::core::storage::{self, Database, Table};
+use keybox_rs::screens::{login, vault};
+use keybox_rs::theme;
 
 const DB_PATH: &str = "keybox.db";
 const META_PROFILES: &str = "profiles";
+const SETTING_AUTO_LOCK: &str = "auto_lock";
 
 pub struct App {
     logo: egui::TextureHandle,
@@ -25,6 +27,7 @@ pub struct App {
     vault: vault::VaultState,
     window_size: [f32; 2],
     window_pos: Option<[f32; 2]>,
+    last_activity: Instant,
 }
 
 impl App {
@@ -34,12 +37,13 @@ impl App {
         window_pos: Option<[f32; 2]>,
         sidebar_width: f32,
     ) -> Self {
-        let (db, is_setup_mode, error) = match Database::open(DB_PATH) {
+        let (db, is_setup_mode, auto_lock, error) = match Database::open(DB_PATH) {
             Ok(db) => {
                 let initialized = model::is_vault_initialized(&db).unwrap_or(false);
-                (Some(db), !initialized, None)
+                let auto_lock = db.get_setting(SETTING_AUTO_LOCK).ok().flatten();
+                (Some(db), !initialized, auto_lock, None)
             }
-            Err(err) => (None, false, Some(err.to_string())),
+            Err(err) => (None, false, None, Some(err.to_string())),
         };
 
         Self {
@@ -53,9 +57,12 @@ impl App {
             is_setup_mode,
             db,
             vault_key: None,
-            vault: vault::VaultState::default().with_sidebar_width(sidebar_width),
+            vault: vault::VaultState::default()
+                .with_sidebar_width(sidebar_width)
+                .with_auto_lock(auto_lock.as_deref()),
             window_size,
             window_pos,
+            last_activity: Instant::now(),
         }
     }
 
@@ -84,6 +91,7 @@ impl App {
                 self.vault_key = Some(key);
                 self.is_setup_mode = false;
                 self.unlocked = true;
+                self.last_activity = Instant::now();
                 self.error = None;
                 self.password.zeroize();
                 self.confirm_password.zeroize();
@@ -363,7 +371,41 @@ impl eframe::App for App {
                 }
 
                 if self.unlocked {
+                    let has_activity = ui.input(|i| {
+                        i.pointer.any_pressed()
+                            || i.pointer.any_released()
+                            || i.pointer.delta() != Vec2::ZERO
+                            || i.smooth_scroll_delta != Vec2::ZERO
+                            || i.events.iter().any(|e| {
+                                matches!(
+                                    e,
+                                    egui::Event::Key { pressed: true, .. }
+                                        | egui::Event::Text(_)
+                                        | egui::Event::Paste(_)
+                                )
+                            })
+                    });
+                    if has_activity {
+                        self.last_activity = Instant::now();
+                    }
+                    if let Some(limit) = self.vault.auto_lock_secs() {
+                        let elapsed = self.last_activity.elapsed().as_secs_f64();
+                        if elapsed >= limit {
+                            self.lock();
+                            return;
+                        }
+                        ui.ctx().request_repaint_after(Duration::from_secs_f64(
+                            (limit - elapsed).min(30.0),
+                        ));
+                    }
+
+                    let prev_auto_lock = self.vault.auto_lock();
                     let action = vault::draw(ui, full_rect, &self.logo, &mut self.vault);
+                    if self.vault.auto_lock() != prev_auto_lock
+                        && let Some(db) = self.db.as_ref()
+                    {
+                        let _ = db.save_setting(SETTING_AUTO_LOCK, self.vault.auto_lock());
+                    }
                     self.handle_vault_action(ui.ctx(), action);
                     handle_window_resize(ui, full_rect);
                     return;
@@ -414,6 +456,9 @@ impl Drop for App {
     fn drop(&mut self) {
         self.password.zeroize();
         self.confirm_password.zeroize();
+        if let Some(db) = self.db.as_ref() {
+            let _ = db.save_setting(SETTING_AUTO_LOCK, self.vault.auto_lock());
+        }
         storage::save_ui_state(&storage::UiState {
             window_width: self.window_size[0],
             window_height: self.window_size[1],
