@@ -37,6 +37,17 @@ impl Default for VaultState {
     }
 }
 
+impl VaultState {
+    pub fn with_sidebar_width(mut self, width: f32) -> Self {
+        self.sidebar_width = width.clamp(theme::SIDEBAR_MIN_WIDTH, theme::SIDEBAR_WIDTH);
+        self
+    }
+
+    pub fn sidebar_width(&self) -> f32 {
+        self.sidebar_width
+    }
+}
+
 /// Draws the unlocked Keybox vault dashboard. Returns `true` when "Lock Vault" is clicked.
 pub fn draw(
     ui: &mut egui::Ui,

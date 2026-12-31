@@ -1,6 +1,7 @@
 use eframe::egui::{self, CursorIcon, Pos2, Rect, ResizeDirection, Vec2, ViewportCommand};
 
 use crate::components::{footer, navbar};
+use crate::core::storage;
 use crate::screens::{login, vault};
 use crate::theme;
 
@@ -13,10 +14,11 @@ pub struct App {
     error: Option<String>,
     unlocked: bool,
     vault: vault::VaultState,
+    window_size: [f32; 2],
 }
 
 impl App {
-    pub fn new(ctx: &egui::Context) -> Self {
+    pub fn new(ctx: &egui::Context, window_size: [f32; 2], sidebar_width: f32) -> Self {
         Self {
             logo: navbar::load_logo(ctx),
             password: String::new(),
@@ -25,7 +27,8 @@ impl App {
             show_confirm_password: false,
             error: None,
             unlocked: false,
-            vault: vault::VaultState::default(),
+            vault: vault::VaultState::default().with_sidebar_width(sidebar_width),
+            window_size,
         }
     }
 
@@ -56,6 +59,11 @@ impl eframe::App for App {
             .frame(egui::Frame::NONE.fill(theme::GRAD_OUTER))
             .show(ui, |ui| {
                 let full_rect = ui.max_rect();
+
+                let is_max = ui.input(|i| i.viewport().maximized.unwrap_or(false));
+                if !is_max {
+                    self.window_size = [full_rect.width(), full_rect.height()];
+                }
 
                 if self.unlocked {
                     if vault::draw(ui, full_rect, &self.logo, &mut self.vault) {
@@ -103,6 +111,16 @@ impl eframe::App for App {
                     });
                 });
             });
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        storage::save_ui_state(&storage::UiState {
+            window_width: self.window_size[0],
+            window_height: self.window_size[1],
+            sidebar_width: self.vault.sidebar_width(),
+        });
     }
 }
 
