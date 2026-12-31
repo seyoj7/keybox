@@ -1,6 +1,6 @@
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Mesh, Pos2, Rect, Sense, Stroke, StrokeKind,
-    TextEdit, Vec2, epaint::Vertex,
+    self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, TextEdit,
+    Vec2,
 };
 
 use crate::components::button;
@@ -115,104 +115,6 @@ pub fn draw(
     }
 
     unlock_clicked || submitted_enter
-}
-
-/// Paints the dark radial gradient background and ambient top-right rays.
-pub fn paint_background(painter: &egui::Painter, rect: Rect) {
-    let mut mesh = Mesh::default();
-    let cols = 12;
-    let rows = 8;
-    let center = Pos2::new(
-        rect.left() + rect.width() * 0.5,
-        rect.top() + rect.height() * 0.30,
-    );
-    let max_dist = (rect.width() * rect.width() + rect.height() * rect.height()).sqrt() * 0.65;
-
-    for r in 0..=rows {
-        let ty = r as f32 / rows as f32;
-        for c in 0..=cols {
-            let tx = c as f32 / cols as f32;
-            let p = Pos2::new(
-                rect.left() + tx * rect.width(),
-                rect.top() + ty * rect.height(),
-            );
-            let d = (p - center).length() / max_dist;
-            let color = theme::lerp_color(
-                theme::GRAD_INNER,
-                theme::GRAD_OUTER,
-                d.clamp(0.0, 1.0).powf(0.9),
-            );
-            mesh.vertices.push(Vertex {
-                pos: p,
-                uv: Pos2::ZERO,
-                color,
-            });
-        }
-    }
-
-    let stride = cols + 1;
-    for r in 0..rows {
-        for c in 0..cols {
-            let i0 = (r * stride + c) as u32;
-            let i1 = i0 + 1;
-            let i2 = i0 + stride as u32;
-            let i3 = i2 + 1;
-            mesh.indices.extend_from_slice(&[i0, i1, i3, i0, i3, i2]);
-        }
-    }
-    painter.add(mesh);
-
-    let origin = Pos2::new(
-        rect.right() + rect.width() * 0.08,
-        rect.top() - rect.height() * 0.14,
-    );
-    let rays = [
-        (116.0_f32, 34.0, 0.95, theme::RAY_COOL_WIDE),
-        (124.0, 22.0, 0.85, theme::RAY_COOL_MID),
-        (134.0, 15.0, 0.72, theme::RAY_BRIGHT_CORE),
-        (146.0, 26.0, 0.65, theme::RAY_COOL_SOFT),
-        (106.0, 18.0, 0.70, theme::RAY_WARM_TINT),
-    ];
-
-    for (angle_deg, spread_deg, len_factor, tip) in rays {
-        let len = rect.width().max(rect.height()) * len_factor;
-        let a1 = (angle_deg - spread_deg * 0.5).to_radians();
-        let a2 = (angle_deg + spread_deg * 0.5).to_radians();
-        let mid = angle_deg.to_radians();
-
-        let mut ray = Mesh::default();
-        ray.vertices.push(Vertex {
-            pos: origin,
-            uv: Pos2::ZERO,
-            color: tip,
-        });
-        ray.vertices.push(Vertex {
-            pos: origin + Vec2::new(a1.cos(), a1.sin()) * len,
-            uv: Pos2::ZERO,
-            color: Color32::TRANSPARENT,
-        });
-        ray.vertices.push(Vertex {
-            pos: origin + Vec2::new(mid.cos(), mid.sin()) * len,
-            uv: Pos2::ZERO,
-            color: Color32::TRANSPARENT,
-        });
-        ray.vertices.push(Vertex {
-            pos: origin + Vec2::new(a2.cos(), a2.sin()) * len,
-            uv: Pos2::ZERO,
-            color: Color32::TRANSPARENT,
-        });
-        ray.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
-        painter.add(ray);
-    }
-
-    let glow_origin = Pos2::new(rect.right() - 20.0, rect.top() + 10.0);
-    for (radius, color) in [
-        (320.0, theme::GLOW_OUTER),
-        (220.0, theme::GLOW_MID),
-        (130.0, theme::GLOW_INNER),
-    ] {
-        painter.circle_filled(glow_origin, radius, color);
-    }
 }
 
 fn draw_password_field(

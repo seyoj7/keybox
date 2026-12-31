@@ -1,6 +1,6 @@
 use eframe::egui::{self, CursorIcon, Pos2, Rect, ResizeDirection, Vec2, ViewportCommand};
 
-use crate::components::{footer, navbar};
+use crate::components::{footer, navbar, side_rays};
 use crate::core::storage;
 use crate::screens::{login, vault};
 use crate::theme;
@@ -73,7 +73,7 @@ impl eframe::App for App {
                     return;
                 }
 
-                login::paint_background(ui.painter(), full_rect);
+                side_rays::paint(ui, full_rect);
 
                 let navbar_rect = Rect::from_min_size(
                     full_rect.min,

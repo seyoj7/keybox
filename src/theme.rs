@@ -10,20 +10,9 @@ const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color32 {
     Color32::from_rgba_premultiplied(pm(r, a), pm(g, a), pm(b, a), a)
 }
 
-// ── Background & Gradient ───────────────────────────────────
+// ── Background ──────────────────────────────────────────────
 
-pub const GRAD_INNER: Color32 = Color32::from_rgb(0x0d, 0x12, 0x1c);
 pub const GRAD_OUTER: Color32 = Color32::from_rgb(0x05, 0x06, 0x09);
-
-pub const RAY_COOL_WIDE: Color32 = rgba(150, 200, 255, 14);
-pub const RAY_COOL_MID: Color32 = rgba(180, 215, 255, 18);
-pub const RAY_BRIGHT_CORE: Color32 = rgba(220, 232, 255, 16);
-pub const RAY_COOL_SOFT: Color32 = rgba(150, 200, 255, 10);
-pub const RAY_WARM_TINT: Color32 = rgba(234, 179, 8, 7);
-
-pub const GLOW_OUTER: Color32 = rgba(150, 200, 255, 8);
-pub const GLOW_MID: Color32 = rgba(150, 200, 255, 12);
-pub const GLOW_INNER: Color32 = rgba(150, 200, 255, 14);
 
 // ── Surfaces ────────────────────────────────────────────────
 
@@ -124,13 +113,4 @@ pub fn setup_fonts(ctx: &egui::Context) {
 
 pub fn bold_font(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name(BOLD_FONT.into()))
-}
-
-pub fn lerp_color(a: Color32, b: Color32, t: f32) -> Color32 {
-    let t = t.clamp(0.0, 1.0);
-    Color32::from_rgb(
-        (a.r() as f32 + (b.r() as f32 - a.r() as f32) * t) as u8,
-        (a.g() as f32 + (b.g() as f32 - a.g() as f32) * t) as u8,
-        (a.b() as f32 + (b.b() as f32 - a.b() as f32) * t) as u8,
-    )
 }

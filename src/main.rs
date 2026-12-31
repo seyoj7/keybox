@@ -35,6 +35,9 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             theme::setup_fonts(&cc.egui_ctx);
+            if let Some(render_state) = cc.wgpu_render_state.as_ref() {
+                components::side_rays::init(render_state);
+            }
             Ok(Box::new(app::App::new(
                 &cc.egui_ctx,
                 window_size,
