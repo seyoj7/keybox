@@ -30,7 +30,6 @@ pub const GLOW_INNER: Color32 = rgba(150, 200, 255, 14);
 pub const BG_SIDEBAR: Color32 = Color32::from_rgb(0x11, 0x14, 0x1d);
 pub const BG_CONTENT: Color32 = Color32::from_rgb(0x0d, 0x11, 0x17);
 pub const BG_SURFACE: Color32 = Color32::from_rgb(0x16, 0x1b, 0x22);
-pub const BG_SURFACE_HOVER: Color32 = Color32::from_rgb(0x1c, 0x21, 0x2b);
 pub const BG_ACTIVE: Color32 = Color32::from_rgb(0x1e, 0x24, 0x33);
 
 pub const BG_INPUT: Color32 = Color32::from_rgba_premultiplied(13, 16, 23, 195);
@@ -56,12 +55,6 @@ pub const ACCENT_PRIMARY: Color32 = Color32::from_rgb(0x81, 0x8c, 0xf8);
 pub const ACCENT_PRIMARY_DIM: Color32 = rgba(0x81, 0x8c, 0xf8, 158);
 pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x94, 0x9e, 0xf9);
 pub const ACCENT_BTN_TEXT: Color32 = Color32::from_rgb(0x0b, 0x0f, 0x1a);
-
-// ── Profile Colors ──────────────────────────────────────────
-
-pub const PROFILE_INDIGO: Color32 = Color32::from_rgb(0x63, 0x66, 0xf1);
-pub const PROFILE_EMERALD: Color32 = Color32::from_rgb(0x10, 0xb9, 0x81);
-pub const PROFILE_AMBER: Color32 = Color32::from_rgb(0xf5, 0x9e, 0x0b);
 
 // ── Text ────────────────────────────────────────────────────
 
