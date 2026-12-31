@@ -74,7 +74,7 @@ pub fn draw_window_controls(ui: &mut egui::Ui, rect: Rect, unlocked: bool) -> bo
     let lock_clicked = unlocked
         && button::lock_button(
             ui,
-            Rect::from_center_size(Pos2::new(min_rect.left() - 62.0, cy), Vec2::new(92.0, 30.0)),
+            Rect::from_center_size(Pos2::new(min_rect.left() - 62.0, cy), Vec2::new(92.0, 32.0)),
             "Lock Vault",
         )
         .clicked();

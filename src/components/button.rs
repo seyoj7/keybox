@@ -85,7 +85,7 @@ pub fn lock_button(ui: &mut egui::Ui, rect: Rect, label: &str) -> Response {
         rect.center(),
         egui::Align2::CENTER_CENTER,
         label,
-        theme::bold_font(12.5),
+        theme::bold_font(13.0),
         fg,
     );
 

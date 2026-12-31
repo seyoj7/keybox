@@ -1,9 +1,15 @@
 use eframe::egui::{self, CursorIcon, Pos2, Rect, ResizeDirection, Vec2, ViewportCommand};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::components::{footer, navbar, side_rays};
-use crate::core::storage;
+use crate::core::crypto::KEY_LEN;
+use crate::core::model::{self, EntryData, SeedPhraseData, Vault};
+use crate::core::storage::{self, Database, Table};
 use crate::screens::{login, vault};
 use crate::theme;
+
+const DB_PATH: &str = "keybox.db";
+const META_PROFILES: &str = "profiles";
 
 pub struct App {
     logo: egui::TextureHandle,
@@ -13,20 +19,34 @@ pub struct App {
     show_confirm_password: bool,
     error: Option<String>,
     unlocked: bool,
+    is_setup_mode: bool,
+    db: Option<Database>,
+    vault_key: Option<Zeroizing<[u8; KEY_LEN]>>,
     vault: vault::VaultState,
     window_size: [f32; 2],
 }
 
 impl App {
     pub fn new(ctx: &egui::Context, window_size: [f32; 2], sidebar_width: f32) -> Self {
+        let (db, is_setup_mode, error) = match Database::open(DB_PATH) {
+            Ok(db) => {
+                let initialized = model::is_vault_initialized(&db).unwrap_or(false);
+                (Some(db), !initialized, None)
+            }
+            Err(err) => (None, false, Some(err.to_string())),
+        };
+
         Self {
             logo: navbar::load_logo(ctx),
             password: String::new(),
             confirm_password: String::new(),
             show_password: false,
             show_confirm_password: false,
-            error: None,
+            error,
             unlocked: false,
+            is_setup_mode,
+            db,
+            vault_key: None,
             vault: vault::VaultState::default().with_sidebar_width(sidebar_width),
             window_size,
         }
@@ -37,16 +57,270 @@ impl App {
             self.error = Some("Please enter your master password.".to_owned());
             return;
         }
-        self.error = None;
-        self.unlocked = true;
-        self.password.clear();
-        self.confirm_password.clear();
+        let Some(db) = self.db.as_ref() else {
+            self.error = Some("Database is not available.".to_owned());
+            return;
+        };
+
+        let result = if self.is_setup_mode {
+            if self.password != self.confirm_password {
+                self.error = Some("Passwords do not match.".to_owned());
+                return;
+            }
+            model::setup_vault(db, &self.password)
+        } else {
+            model::unlock_vault(db, &self.password)
+        };
+
+        match result {
+            Ok(key) => {
+                self.vault_key = Some(key);
+                self.is_setup_mode = false;
+                self.unlocked = true;
+                self.error = None;
+                self.password.zeroize();
+                self.confirm_password.zeroize();
+                self.refresh_vault_lists();
+            }
+            Err(err) => {
+                self.error = Some(err.to_string());
+            }
+        }
+    }
+
+    fn refresh_vault_lists(&mut self) {
+        let (Some(db), Some(key)) = (self.db.as_ref(), self.vault_key.as_ref()) else {
+            return;
+        };
+        let v = Vault::new(db, key.clone());
+        let entries = v.list_entries().unwrap_or_default();
+        let phrases = v.list_seed_phrases().unwrap_or_default();
+        self.vault.set_items(entries, phrases, &load_profiles(db));
+    }
+
+    fn handle_vault_action(&mut self, action: vault::VaultAction) {
+        if action.lock_clicked {
+            self.lock();
+            return;
+        }
+        let (Some(db), Some(key)) = (self.db.as_mut(), self.vault_key.as_ref()) else {
+            return;
+        };
+        let mut changed = false;
+
+        if let Some(ids) = action.reorder_entries {
+            match db.reorder_rows(Table::Passwords, &ids) {
+                Ok(()) => changed = true,
+                Err(err) => self.vault.set_error(err.to_string()),
+            }
+        }
+        if let Some(ids) = action.reorder_phrases {
+            match db.reorder_rows(Table::SeedPhrases, &ids) {
+                Ok(()) => changed = true,
+                Err(err) => self.vault.set_error(err.to_string()),
+            }
+        }
+
+        let v = Vault::new(db, key.clone());
+
+        if let Some(names) = action.reorder_profiles {
+            save_profiles(db, &names);
+            changed = true;
+        }
+
+        if let Some((old_name, new_name)) = action.rename_profile {
+            let trimmed = new_name.trim();
+            if !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case(&old_name) {
+                let mut profiles = load_profiles(db);
+                if profile_exists(&profiles, trimmed) {
+                    self.vault
+                        .set_error(format!("Profile \"{trimmed}\" already exists."));
+                } else {
+                    for summary in v
+                        .list_entries()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|e| e.profile == old_name)
+                    {
+                        if let Ok(entry) = v.get_entry(summary.id) {
+                            let _ = v.update_entry(
+                                entry.id,
+                                &EntryData {
+                                    website: entry.website,
+                                    username: entry.username,
+                                    password: entry.password,
+                                    profile: trimmed.to_owned(),
+                                    icon: entry.icon,
+                                    color: entry.color,
+                                },
+                            );
+                        }
+                    }
+                    for summary in v
+                        .list_seed_phrases()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter(|p| p.profile == old_name)
+                    {
+                        if let Ok(phrase) = v.get_seed_phrase(summary.id) {
+                            let _ = v.update_seed_phrase(
+                                phrase.id,
+                                &SeedPhraseData {
+                                    name: phrase.name,
+                                    phrase: phrase.phrase,
+                                    profile: trimmed.to_owned(),
+                                },
+                            );
+                        }
+                    }
+                    if let Some(slot) = profiles.iter_mut().find(|p| p.eq_ignore_ascii_case(&old_name)) {
+                        *slot = trimmed.to_owned();
+                    } else {
+                        profiles.push(trimmed.to_owned());
+                    }
+                    save_profiles(db, &profiles);
+                    self.vault.select_profile(trimmed);
+                    self.vault.clear_error();
+                    changed = true;
+                }
+            }
+        }
+
+        if let Some(name) = action.delete_profile
+            && !name.eq_ignore_ascii_case("Default")
+        {
+            for e in v
+                .list_entries()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|e| e.profile == name)
+            {
+                let _ = v.delete_entry(e.id);
+            }
+            for p in v
+                .list_seed_phrases()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|p| p.profile == name)
+            {
+                let _ = v.delete_seed_phrase(p.id);
+            }
+            let mut profiles = load_profiles(db);
+            profiles.retain(|p| !p.eq_ignore_ascii_case(&name));
+            save_profiles(db, &profiles);
+            self.vault.select_profile("Default");
+            changed = true;
+        }
+
+        if let Some(name) = action.add_profile {
+            let trimmed = name.trim();
+            let mut profiles = load_profiles(db);
+            if profile_exists(&profiles, trimmed) {
+                self.vault
+                    .set_error(format!("Profile \"{trimmed}\" already exists."));
+            } else if !trimmed.is_empty() {
+                profiles.push(trimmed.to_owned());
+                save_profiles(db, &profiles);
+                self.vault.select_profile(trimmed);
+                self.vault.clear_error();
+                changed = true;
+            }
+        }
+
+        if let Some(entry) = action.add_entry {
+            match v.add_entry(&entry) {
+                Ok(_) => changed = true,
+                Err(err) => self.vault.set_error(err.to_string()),
+            }
+        }
+        if let Some((id, entry)) = action.update_entry {
+            match v.update_entry(id, &entry) {
+                Ok(()) => {
+                    self.vault.clear_revealed_entry(id);
+                    changed = true;
+                }
+                Err(err) => self.vault.set_error(err.to_string()),
+            }
+        }
+        if let Some(id) = action.start_edit_entry {
+            if let Ok(entry) = v.get_entry(id) {
+                self.vault.begin_edit_entry(entry);
+            }
+        }
+        if let Some(phrase) = action.add_phrase {
+            if has_duplicate_phrase(&v, &phrase, None) {
+                self.vault.set_error(
+                    "A phrase with this wallet address and seed phrase already exists.".to_owned(),
+                );
+            } else {
+                match v.add_seed_phrase(&phrase) {
+                    Ok(_) => changed = true,
+                    Err(err) => self.vault.set_error(err.to_string()),
+                }
+            }
+        }
+        if let Some((id, phrase)) = action.update_phrase {
+            if has_duplicate_phrase(&v, &phrase, Some(id)) {
+                self.vault.set_error(
+                    "A phrase with this wallet address and seed phrase already exists.".to_owned(),
+                );
+            } else {
+                match v.update_seed_phrase(id, &phrase) {
+                    Ok(()) => {
+                        self.vault.clear_revealed_phrase(id);
+                        changed = true;
+                    }
+                    Err(err) => self.vault.set_error(err.to_string()),
+                }
+            }
+        }
+        if let Some(id) = action.start_edit_phrase {
+            if let Ok(phrase) = v.get_seed_phrase(id) {
+                self.vault.begin_edit_phrase(phrase);
+            }
+        }
+        if let Some(id) = action.delete_entry {
+            if let Err(err) = v.delete_entry(id) {
+                self.vault.set_error(err.to_string());
+            } else {
+                self.vault.clear_revealed_entry(id);
+                changed = true;
+            }
+        }
+        if let Some(id) = action.delete_phrase {
+            if let Err(err) = v.delete_seed_phrase(id) {
+                self.vault.set_error(err.to_string());
+            } else {
+                self.vault.clear_revealed_phrase(id);
+                changed = true;
+            }
+        }
+        if let Some(id) = action.toggle_reveal_entry {
+            if self.vault.is_entry_revealed(id) {
+                self.vault.clear_revealed_entry(id);
+            } else if let Ok(entry) = v.get_entry(id) {
+                self.vault.set_revealed_entry(id, entry.password);
+            }
+        }
+        if let Some(id) = action.toggle_reveal_phrase {
+            if self.vault.is_phrase_revealed(id) {
+                self.vault.clear_revealed_phrase(id);
+            } else if let Ok(phrase) = v.get_seed_phrase(id) {
+                self.vault.set_revealed_phrase(id, phrase.phrase);
+            }
+        }
+
+        if changed {
+            self.refresh_vault_lists();
+        }
     }
 
     fn lock(&mut self) {
         self.unlocked = false;
-        self.password.clear();
-        self.confirm_password.clear();
+        self.vault_key = None;
+        self.vault.clear_sensitive();
+        self.password.zeroize();
+        self.confirm_password.zeroize();
         self.show_password = false;
         self.show_confirm_password = false;
         self.error = None;
@@ -66,9 +340,8 @@ impl eframe::App for App {
                 }
 
                 if self.unlocked {
-                    if vault::draw(ui, full_rect, &self.logo, &mut self.vault) {
-                        self.lock();
-                    }
+                    let action = vault::draw(ui, full_rect, &self.logo, &mut self.vault);
+                    self.handle_vault_action(action);
                     handle_window_resize(ui, full_rect);
                     return;
                 }
@@ -99,7 +372,7 @@ impl eframe::App for App {
                         if login::draw(
                             ui,
                             content_rect.height(),
-                            false,
+                            self.is_setup_mode,
                             &mut self.password,
                             &mut self.confirm_password,
                             &mut self.show_password,
@@ -116,12 +389,45 @@ impl eframe::App for App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        self.password.zeroize();
+        self.confirm_password.zeroize();
         storage::save_ui_state(&storage::UiState {
             window_width: self.window_size[0],
             window_height: self.window_size[1],
             sidebar_width: self.vault.sidebar_width(),
         });
     }
+}
+
+fn load_profiles(db: &Database) -> Vec<String> {
+    db.get_metadata(META_PROFILES)
+        .ok()
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn save_profiles(db: &Database, profiles: &[String]) {
+    if let Ok(json) = serde_json::to_vec(profiles) {
+        let _ = db.save_metadata(META_PROFILES, &json);
+    }
+}
+
+fn profile_exists(profiles: &[String], name: &str) -> bool {
+    name.eq_ignore_ascii_case("Default") || profiles.iter().any(|p| p.eq_ignore_ascii_case(name))
+}
+
+fn has_duplicate_phrase(v: &Vault<'_>, phrase: &SeedPhraseData, exclude_id: Option<i64>) -> bool {
+    let name = phrase.name.trim();
+    v.list_seed_phrases()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|s| exclude_id != Some(s.id) && s.name.trim().eq_ignore_ascii_case(name))
+        .any(|s| {
+            v.get_seed_phrase(s.id).is_ok_and(|existing| {
+                existing.phrase.split_whitespace().eq(phrase.phrase.split_whitespace())
+            })
+        })
 }
 
 fn handle_window_resize(ui: &mut egui::Ui, rect: Rect) {

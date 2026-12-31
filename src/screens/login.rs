@@ -19,7 +19,7 @@ pub fn draw(
     error: &mut Option<String>,
 ) -> bool {
     let base_content_h = 720.0 - theme::NAVBAR_HEIGHT - theme::FOOTER_HEIGHT;
-    let s = (available_h / base_content_h).clamp(0.75, 1.0);
+    let s = (available_h / base_content_h).clamp(0.85, 1.0);
     let form_w = (theme::FORM_MAX_WIDTH * s)
         .min(ui.available_width() - 40.0 * s)
         .max(240.0);
@@ -293,33 +293,28 @@ fn paint_lock_icon(p: &egui::Painter, rect: Rect, color: Color32) {
 }
 
 fn paint_eye_icon(p: &egui::Painter, rect: Rect, open: bool, color: Color32) {
+    // Exact Lucide Eye / EyeOff silhouette scaled from 24x24 viewbox
     let c = rect.center();
-    let stroke = Stroke::new(1.5, color);
-    let w = rect.width() * 0.48;
-    let h = rect.height() * 0.34;
+    let s = rect.width() / 24.0;
+    let pt = |x: f32, y: f32| Pos2::new(c.x + (x - 12.0) * s, c.y + (y - 12.0) * s);
+    let stroke = Stroke::new(1.4, color);
 
-    for sign in [-1.0, 1.0] {
-        let pts: Vec<Pos2> = (0..=12)
+    let steps = 16;
+    for sign in [-1.0_f32, 1.0_f32] {
+        let pts: Vec<Pos2> = (0..=steps)
             .map(|i| {
-                let t = i as f32 / 12.0;
-                Pos2::new(
-                    c.x - w + t * w * 2.0,
-                    c.y + sign * (t * std::f32::consts::PI).sin() * h,
-                )
+                let t = i as f32 / steps as f32;
+                let x = 2.0 + t * 20.0;
+                let y = 12.0 + sign * (t * std::f32::consts::PI).sin().max(0.0).powf(0.8) * 7.0;
+                pt(x, y)
             })
             .collect();
         p.add(egui::Shape::line(pts, stroke));
     }
-    p.circle_stroke(c, 2.4, stroke);
+    p.circle_stroke(pt(12.0, 12.0), 3.0 * s, stroke);
 
     if !open {
-        p.line_segment(
-            [
-                c + Vec2::new(-w * 0.85, -h * 1.15),
-                c + Vec2::new(w * 0.85, h * 1.15),
-            ],
-            stroke,
-        );
+        p.line_segment([pt(3.0, 3.0), pt(21.0, 21.0)], stroke);
     }
 }
 

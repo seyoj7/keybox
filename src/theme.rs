@@ -28,6 +28,10 @@ pub const LOCK_BTN_BG: Color32 = rgba(255, 255, 255, 13);
 pub const LOCK_BTN_BG_HOVER: Color32 = rgba(239, 68, 68, 38);
 pub const LOCK_BTN_TEXT_HOVER: Color32 = Color32::from_rgb(0xf8, 0x71, 0x71);
 
+pub const DELETE_BG_HOVER: Color32 = rgba(239, 68, 68, 26);
+pub const DELETE_BG_HOLD: Color32 = rgba(239, 68, 68, 38);
+pub const DELETE_RING_BG: Color32 = rgba(239, 68, 68, 51);
+
 pub const PRIMARY_BTN_BORDER: Color32 = rgba(255, 255, 255, 45);
 
 // ── Borders ─────────────────────────────────────────────────
@@ -44,6 +48,17 @@ pub const ACCENT_PRIMARY: Color32 = Color32::from_rgb(0x81, 0x8c, 0xf8);
 pub const ACCENT_PRIMARY_DIM: Color32 = rgba(0x81, 0x8c, 0xf8, 158);
 pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x94, 0x9e, 0xf9);
 pub const ACCENT_BTN_TEXT: Color32 = Color32::from_rgb(0x0b, 0x0f, 0x1a);
+
+// ── Profile Colors ──────────────────────────────────────────
+
+pub const PROFILE_COLORS: [Color32; 6] = [
+    Color32::from_rgb(0x81, 0x8c, 0xf8), // indigo
+    Color32::from_rgb(0x10, 0xb9, 0x81), // emerald
+    Color32::from_rgb(0xf5, 0x9e, 0x0b), // amber
+    Color32::from_rgb(0xec, 0x48, 0x99), // pink
+    Color32::from_rgb(0x06, 0xb6, 0xd4), // cyan
+    Color32::from_rgb(0xf9, 0x73, 0x16), // orange
+];
 
 // ── Text ────────────────────────────────────────────────────
 
