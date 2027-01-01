@@ -3,10 +3,145 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fmt;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const UI_STATE_PATH: &str = "ui.json";
+const UI_STATE_FILE_NAME: &str = "ui.json";
+const CONFIG_DIR_NAME: &str = "keybox";
+const CONFIG_FILE_NAME: &str = "config.json";
+
+pub const DEFAULT_DB_PATH: &str = "keybox.db";
+pub const DEFAULT_AUTO_LOCK: &str = "5 minutes";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppConfig {
+    pub auto_lock: String,
+    pub db_path: String,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            auto_lock: DEFAULT_AUTO_LOCK.to_owned(),
+            db_path: default_db_path().to_string_lossy().into_owned(),
+        }
+    }
+}
+
+pub fn app_data_dir() -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    let base = std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("USERPROFILE")
+                .map(|p| PathBuf::from(p).join("AppData").join("Roaming"))
+        });
+
+    #[cfg(target_os = "macos")]
+    let base = std::env::var_os("HOME")
+        .map(|p| PathBuf::from(p).join("Library").join("Application Support"));
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")));
+
+    base.map(|dir| dir.join(CONFIG_DIR_NAME))
+}
+
+fn app_file_path(file_name: &str) -> PathBuf {
+    match app_data_dir() {
+        Some(dir) => dir.join(file_name),
+        None => PathBuf::from(file_name),
+    }
+}
+
+pub fn config_path() -> PathBuf {
+    app_file_path(CONFIG_FILE_NAME)
+}
+
+pub fn ui_state_path() -> PathBuf {
+    app_file_path(UI_STATE_FILE_NAME)
+}
+
+pub fn default_db_path() -> PathBuf {
+    app_file_path(DEFAULT_DB_PATH)
+}
+
+pub fn load_config_from(path: &Path) -> AppConfig {
+    fs::read_to_string(path)
+        .ok()
+        .and_then(|content| serde_json::from_str(&content).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_config_to(path: &Path, config: &AppConfig) -> Result<(), DbError> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+    let json = serde_json::to_string_pretty(config)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+    fs::write(path, json)?;
+    Ok(())
+}
+
+pub fn load_config() -> AppConfig {
+    load_config_from(&config_path())
+}
+
+pub fn save_config(config: &AppConfig) -> Result<(), DbError> {
+    save_config_to(&config_path(), config)
+}
+
+pub fn resolve_target_db_path(input: &str) -> PathBuf {
+    let trimmed = input.trim();
+    let path = PathBuf::from(trimmed);
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("db"))
+    {
+        path
+    } else {
+        path.join(DEFAULT_DB_PATH)
+    }
+}
+
+pub fn copy_and_verify_db(src: &Path, dst: &Path) -> Result<(), DbError> {
+    if let Some(parent) = dst.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+    let src_len = fs::metadata(src)?.len();
+    fs::copy(src, dst)?;
+    let dst_len = fs::metadata(dst)?.len();
+    if src_len != dst_len {
+        return Err(DbError::Corrupt("copied database size mismatch"));
+    }
+    let _verified = Database::open(dst)?;
+    Ok(())
+}
+
+pub fn remove_db_files(path: &Path) -> Vec<String> {
+    let mut warnings = Vec::new();
+    let base = path.as_os_str();
+    let mut wal = base.to_os_string();
+    wal.push("-wal");
+    let mut shm = base.to_os_string();
+    shm.push("-shm");
+
+    for candidate in [path.to_path_buf(), PathBuf::from(wal), PathBuf::from(shm)] {
+        if candidate.exists()
+            && let Err(err) = fs::remove_file(&candidate)
+        {
+            warnings.push(format!("{}: {err}", candidate.display()));
+        }
+    }
+    warnings
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub struct UiState {
@@ -20,13 +155,19 @@ pub struct UiState {
 }
 
 pub fn load_ui_state() -> Option<UiState> {
-    let content = fs::read_to_string(UI_STATE_PATH).ok()?;
+    let content = fs::read_to_string(ui_state_path()).ok()?;
     serde_json::from_str(&content).ok()
 }
 
 pub fn save_ui_state(state: &UiState) {
+    let path = ui_state_path();
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        let _ = fs::create_dir_all(parent);
+    }
     if let Ok(json) = serde_json::to_string_pretty(state) {
-        let _ = fs::write(UI_STATE_PATH, json);
+        let _ = fs::write(path, json);
     }
 }
 
@@ -139,10 +280,7 @@ impl Database {
                 updated_at TEXT NOT NULL,
                 order_index INTEGER NOT NULL DEFAULT 0
             );
-            CREATE TABLE IF NOT EXISTS settings (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            );",
+            DROP TABLE IF EXISTS settings;",
         )?;
         Ok(())
     }
@@ -162,26 +300,6 @@ impl Database {
     pub fn save_metadata(&self, key: &str, value: &[u8]) -> Result<(), DbError> {
         self.conn.execute(
             "INSERT OR REPLACE INTO metadata (key, value) VALUES (?1, ?2)",
-            params![key, value],
-        )?;
-        Ok(())
-    }
-
-    pub fn get_setting(&self, key: &str) -> Result<Option<String>, DbError> {
-        let value = self
-            .conn
-            .query_row(
-                "SELECT value FROM settings WHERE key = ?1",
-                params![key],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(value)
-    }
-
-    pub fn save_setting(&self, key: &str, value: &str) -> Result<(), DbError> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
             params![key, value],
         )?;
         Ok(())

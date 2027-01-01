@@ -76,18 +76,53 @@ pub(super) fn draw_sidebar(
     child.add_space(6.0);
 
     if let Some(name) = state.new_profile_name.as_mut() {
-        let (input_rect, _) =
+        let (row_rect, _) =
             child.allocate_exact_size(Vec2::new(nav_rect.width(), 34.0), Sense::hover());
         child
             .painter()
-            .rect_filled(input_rect, CornerRadius::same(8), theme::BG_INPUT);
+            .rect_filled(row_rect, CornerRadius::same(8), theme::BG_INPUT);
         child.painter().rect_stroke(
-            input_rect,
+            row_rect,
             CornerRadius::same(8),
             Stroke::new(1.0, theme::BORDER_FOCUS),
             StrokeKind::Inside,
         );
-        let inner = input_rect.shrink2(Vec2::new(10.0, 0.0));
+        let save_rect = Rect::from_center_size(
+            Pos2::new(row_rect.right() - 18.0, row_rect.center().y),
+            Vec2::splat(24.0),
+        );
+        let save_resp = child
+            .interact(
+                save_rect,
+                child.scope_id().with("save_new_profile_btn"),
+                Sense::click(),
+            )
+            .on_hover_text("Save");
+        let save_bg = if save_resp.hovered() {
+            child.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            theme::ACCENT_HOVER
+        } else {
+            theme::ACCENT_PRIMARY
+        };
+        let sp = child.painter();
+        sp.rect_filled(save_rect, CornerRadius::same(6), save_bg);
+        let c = save_rect.center();
+        sp.add(egui::Shape::line(
+            vec![
+                Pos2::new(c.x - 4.5, c.y + 0.5),
+                Pos2::new(c.x - 1.5, c.y + 3.5),
+                Pos2::new(c.x + 5.0, c.y - 3.0),
+            ],
+            Stroke::new(1.9, theme::ACCENT_BTN_TEXT),
+        ));
+
+        let inner = Rect::from_min_max(
+            Pos2::new(row_rect.left() + 10.0, row_rect.top()),
+            Pos2::new(save_rect.left() - 6.0, row_rect.bottom()),
+        );
+        let input_id = child.scope_id().with("new_profile_input");
+        let enter_before = child.memory(|m| m.has_focus(input_id))
+            && child.input(|i| i.key_pressed(egui::Key::Enter));
         let mut p_ui = child.new_child(
             egui::UiBuilder::new()
                 .max_rect(inner)
@@ -96,7 +131,7 @@ pub(super) fn draw_sidebar(
         let resp = p_ui.add_sized(
             inner.size(),
             TextEdit::singleline(name)
-                .id(child.scope_id().with("new_profile_input"))
+                .id(input_id)
                 .frame(egui::Frame::NONE)
                 .align(egui::Align2::LEFT_CENTER)
                 .font(FontId::proportional(13.0))
@@ -107,12 +142,14 @@ pub(super) fn draw_sidebar(
                         .color(theme::TEXT_DIM),
                 ),
         );
-        let enter = resp.lost_focus() && child.input(|i| i.key_pressed(egui::Key::Enter));
+        let enter = enter_before
+            || (resp.lost_focus() && child.input(|i| i.key_pressed(egui::Key::Enter)));
         let esc = child.input(|i| i.key_pressed(egui::Key::Escape));
         let clicked_outside = !plus_resp.clicked()
+            && !save_resp.clicked()
             && child.input(|i| i.pointer.any_pressed())
-            && !child.rect_contains_pointer(input_rect);
-        if enter && !name.trim().is_empty() {
+            && !child.rect_contains_pointer(row_rect);
+        if (enter || save_resp.clicked()) && !name.trim().is_empty() {
             add_profile = Some(name.trim().to_owned());
             state.new_profile_name = None;
         } else if esc || clicked_outside {

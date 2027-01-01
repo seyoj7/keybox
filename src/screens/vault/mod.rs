@@ -41,6 +41,24 @@ pub struct VaultAction {
     pub copy_phrase: Option<i64>,
     pub reorder_entries: Option<Vec<i64>>,
     pub reorder_phrases: Option<Vec<i64>>,
+    pub change_password: Option<(String, String)>,
+    pub move_db: Option<String>,
+}
+
+#[derive(Default)]
+pub(super) struct PasswordModal {
+    pub old_password: String,
+    pub new_password: String,
+    pub confirm_password: String,
+    pub error: Option<String>,
+    pub success: Option<(String, Option<f64>)>,
+}
+
+#[derive(Default)]
+pub(super) struct DbLocationModal {
+    pub new_path: String,
+    pub error: Option<String>,
+    pub success: Option<(String, Option<f64>)>,
 }
 
 #[derive(Default)]
@@ -57,7 +75,7 @@ struct PhraseForm {
 }
 
 pub(super) const HOLD_ITEM_DELETE_SECS: f64 = 2.5;
-pub(super) const HOLD_PROFILE_DELETE_SECS: f64 = 5.0;
+pub(super) const HOLD_PROFILE_DELETE_SECS: f64 = 2.5;
 pub(super) const HOLD_ROW_DRAG_SECS: f64 = 0.2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,9 +96,10 @@ pub struct VaultState {
     pub(super) settings_open: bool,
     pub(super) open_dropdown: Option<&'static str>,
     pub(super) auto_lock: &'static str,
-    pub(super) theme_mode: &'static str,
     sidebar_width: f32,
     pub(super) vault_path: String,
+    pub(super) password_modal: Option<PasswordModal>,
+    pub(super) db_location_modal: Option<DbLocationModal>,
     pass_form: Option<PassForm>,
     phrase_form: Option<PhraseForm>,
     editing_entry: Option<(i64, PassForm)>,
@@ -107,9 +126,10 @@ impl Default for VaultState {
             settings_open: false,
             open_dropdown: None,
             auto_lock: "5 minutes",
-            theme_mode: "Dark",
             sidebar_width: theme::SIDEBAR_WIDTH,
             vault_path: String::new(),
+            password_modal: None,
+            db_location_modal: None,
             pass_form: None,
             phrase_form: None,
             editing_entry: None,
@@ -148,6 +168,29 @@ impl VaultState {
 
     pub fn auto_lock(&self) -> &'static str {
         self.auto_lock
+    }
+
+    pub fn with_vault_path(mut self, path: String) -> Self {
+        self.vault_path = path;
+        self
+    }
+
+    pub fn set_vault_path(&mut self, path: String) {
+        self.vault_path = path;
+    }
+
+    pub fn set_db_modal_error(&mut self, msg: String) {
+        if let Some(modal) = self.db_location_modal.as_mut() {
+            modal.success = None;
+            modal.error = Some(msg);
+        }
+    }
+
+    pub fn set_db_modal_success(&mut self, msg: String) {
+        if let Some(modal) = self.db_location_modal.as_mut() {
+            modal.error = None;
+            modal.success = Some((msg, None));
+        }
     }
 
     pub fn auto_lock_secs(&self) -> Option<f64> {
@@ -239,6 +282,23 @@ impl VaultState {
         self.error = None;
     }
 
+    pub fn set_password_modal_error(&mut self, msg: String) {
+        if let Some(modal) = self.password_modal.as_mut() {
+            modal.success = None;
+            modal.error = Some(msg);
+        }
+    }
+
+    pub fn set_password_modal_success(&mut self, msg: String) {
+        if let Some(modal) = self.password_modal.as_mut() {
+            modal.error = None;
+            modal.old_password.clear();
+            modal.new_password.clear();
+            modal.confirm_password.clear();
+            modal.success = Some((msg, None));
+        }
+    }
+
     pub fn is_entry_revealed(&self, id: i64) -> bool {
         self.revealed_entry
             .as_ref()
@@ -284,6 +344,8 @@ impl VaultState {
         self.phrase_form = None;
         self.holding_delete = None;
         self.holding_drag = None;
+        self.password_modal = None;
+        self.db_location_modal = None;
         self.error = None;
     }
 }
@@ -377,7 +439,9 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
     };
 
     if state.settings_open {
-        draw_settings(ui, rect, header_rect, state);
+        let (change_pw, move_db) = draw_settings(ui, rect, header_rect, state);
+        action.change_password = change_pw;
+        action.move_db = move_db;
         return action;
     }
 
@@ -417,12 +481,12 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
         );
         paint_search_icon(
             sp,
-            Pos2::new(search_rect.left() + 20.0, search_rect.center().y),
+            Pos2::new(search_rect.left() + 20.0, search_rect.center().y + 0.5),
             theme::TEXT_MUTED,
         );
         let text_rect = Rect::from_min_max(
-            Pos2::new(search_rect.left() + 38.0, search_rect.top()),
-            Pos2::new(search_rect.right() - 12.0, search_rect.bottom()),
+            Pos2::new(search_rect.left() + 38.0, search_rect.top() - 1.0),
+            Pos2::new(search_rect.right() - 12.0, search_rect.bottom() - 1.0),
         );
         let mut s_child = ui.new_child(
             egui::UiBuilder::new()
@@ -455,7 +519,7 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
         .auto_shrink([false, false])
         .show(&mut list_ui, |ui| {
             if let Some(form) = state.pass_form.as_mut() {
-                let (save, cancel) = draw_pass_form(ui, width, form, true);
+                let (save, cancel) = draw_pass_form(ui, width, form, false);
                 if save && !form.website.trim().is_empty() && !form.password.is_empty() {
                     action.add_entry = Some(EntryData {
                         website: form.website.trim().to_owned(),

@@ -319,7 +319,7 @@ pub(super) fn draw_hold_delete_button(
     holding_delete: &mut Option<(HoldTarget, f64)>,
 ) -> bool {
     let (hold_secs, tip) = match target {
-        HoldTarget::Profile(_) => (HOLD_PROFILE_DELETE_SECS, "Hold 5 seconds to delete"),
+        HoldTarget::Profile(_) => (HOLD_PROFILE_DELETE_SECS, "Hold 2.5 seconds to delete"),
         HoldTarget::Entry(_) | HoldTarget::Phrase(_) => {
             (HOLD_ITEM_DELETE_SECS, "Hold 2.5 seconds to delete")
         }

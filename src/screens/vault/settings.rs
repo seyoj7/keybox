@@ -4,14 +4,14 @@ use eframe::egui::{
 
 use crate::theme;
 
-use super::{VaultState, draw_inline_input};
+use super::{DbLocationModal, PasswordModal, VaultState, draw_inline_input};
 
 pub(super) fn draw_settings(
     ui: &mut egui::Ui,
     rect: Rect,
     header_rect: Rect,
     state: &mut VaultState,
-) {
+) -> (Option<(String, String)>, Option<String>) {
     let p = ui.painter();
     p.text(
         Pos2::new(rect.left() + 32.0, header_rect.center().y),
@@ -36,7 +36,7 @@ pub(super) fn draw_settings(
 
     let card_w = content_rect.width();
     let row_h = 76.0;
-    let card_rect = Rect::from_min_size(c_ui.cursor().min, Vec2::new(card_w, row_h * 4.0));
+    let card_rect = Rect::from_min_size(c_ui.cursor().min, Vec2::new(card_w, row_h * 3.0));
     let cp = c_ui.painter();
     cp.rect_filled(card_rect, CornerRadius::same(12), theme::BG_SURFACE);
     cp.rect_stroke(
@@ -46,11 +46,15 @@ pub(super) fn draw_settings(
         StrokeKind::Inside,
     );
 
+    let db_desc = if state.vault_path.trim().is_empty() {
+        "keybox.db"
+    } else {
+        state.vault_path.as_str()
+    };
     let rows = [
         ("Auto-lock", "Lock after a period of inactivity."),
         ("Master Password", "Change your vault's master password."),
-        ("Database Location", "Path to your SQLite keybox.db file."),
-        ("Theme", "Choose your preferred appearance."),
+        ("Database Location", db_desc),
     ];
     for (i, (title, desc)) in rows.iter().enumerate() {
         let row_rect = Rect::from_min_size(
@@ -91,41 +95,398 @@ pub(super) fn draw_settings(
         &["5 minutes", "15 minutes", "1 hour", "Never"],
         &mut state.open_dropdown,
     );
-    draw_action_button(
+    let (_, update_pw_clicked) = draw_action_button(
         &mut c_ui,
         Pos2::new(card_rect.right() - 24.0, card_rect.top() + row_h * 1.5),
         "update_password_btn",
         "Update Password",
     );
+    if update_pw_clicked {
+        state.password_modal = Some(PasswordModal::default());
+        state.open_dropdown = None;
+    }
 
-    let save_rect = draw_action_button(
+    let (_, change_loc_clicked) = draw_action_button(
         &mut c_ui,
         Pos2::new(card_rect.right() - 24.0, card_rect.top() + row_h * 2.5),
         "change_location_btn",
-        "Save Location",
+        "Change Location",
     );
-    let path_w = 220.0_f32.min((card_w - 380.0).max(120.0));
-    let path_rect = Rect::from_min_size(
-        Pos2::new(save_rect.0.left() - path_w - 10.0, save_rect.0.top()),
-        Vec2::new(path_w, save_rect.0.height()),
+    if change_loc_clicked {
+        state.db_location_modal = Some(DbLocationModal {
+            new_path: state
+                .vault_path
+                .replace("\\keybox.db", "")
+                .replace("/keybox.db", ""),
+            error: None,
+            success: None,
+        });
+        state.open_dropdown = None;
+    }
+
+    let change_pw = draw_password_modal(ui, rect, &mut state.password_modal);
+    let move_db = draw_db_location_modal(ui, rect, &mut state.db_location_modal);
+    (change_pw, move_db)
+}
+
+fn draw_db_location_modal(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    modal_slot: &mut Option<DbLocationModal>,
+) -> Option<String> {
+    let modal = modal_slot.as_mut()?;
+    let now = ui.input(|i| i.time);
+
+    if let Some((_, started)) = modal.success.as_mut() {
+        let start = *started.get_or_insert(now);
+        if now - start >= 1.5 {
+            *modal_slot = None;
+            return None;
+        }
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(100));
+    }
+
+    let has_banner = modal.error.is_some() || modal.success.is_some();
+    let modal_w = 380.0_f32.min(rect.width() - 48.0).max(260.0);
+    let modal_h = if has_banner { 260.0 } else { 222.0 };
+    let modal_rect = Rect::from_center_size(rect.center(), Vec2::new(modal_w, modal_h));
+
+    let backdrop_resp = ui.interact(
+        rect,
+        ui.scope_id().with("db_modal_backdrop"),
+        Sense::click(),
     );
-    draw_inline_input(
-        &mut c_ui,
-        path_rect,
-        "settings_db_path",
-        "keybox.db",
-        &mut state.vault_path,
-        false,
+    let p = ui.painter();
+    p.rect_filled(
+        rect,
+        CornerRadius::ZERO,
+        Color32::from_rgba_unmultiplied(5, 6, 9, 175),
+    );
+    p.rect_filled(modal_rect, CornerRadius::same(14), theme::BG_SURFACE);
+    p.rect_stroke(
+        modal_rect,
+        CornerRadius::same(14),
+        Stroke::new(1.0, theme::BORDER_STRONG),
+        StrokeKind::Inside,
     );
 
-    draw_settings_dropdown(
-        &mut c_ui,
-        Pos2::new(card_rect.right() - 24.0, card_rect.top() + row_h * 3.5),
-        "theme_select",
-        &mut state.theme_mode,
-        &["Dark", "Light", "System"],
-        &mut state.open_dropdown,
+    let close_rect = Rect::from_center_size(
+        Pos2::new(modal_rect.right() - 28.0, modal_rect.top() + 28.0),
+        Vec2::splat(26.0),
     );
+    let close_resp = ui.interact(close_rect, ui.scope_id().with("db_modal_close"), Sense::click());
+    let close_col = if close_resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        theme::TEXT_MAIN
+    } else {
+        theme::TEXT_MUTED
+    };
+    let cc = close_rect.center();
+    let p = ui.painter();
+    p.line_segment(
+        [Pos2::new(cc.x - 5.0, cc.y - 5.0), Pos2::new(cc.x + 5.0, cc.y + 5.0)],
+        Stroke::new(1.6, close_col),
+    );
+    p.line_segment(
+        [Pos2::new(cc.x + 5.0, cc.y - 5.0), Pos2::new(cc.x - 5.0, cc.y + 5.0)],
+        Stroke::new(1.6, close_col),
+    );
+    p.text(
+        Pos2::new(modal_rect.left() + 24.0, modal_rect.top() + 28.0),
+        Align2::LEFT_CENTER,
+        "Move Database",
+        theme::bold_font(16.0),
+        theme::TEXT_MAIN,
+    );
+
+    let x0 = modal_rect.left() + 24.0;
+    let field_w = modal_w - 48.0;
+    let mut y = modal_rect.top() + 58.0;
+
+    if let Some(msg) = modal.error.as_deref() {
+        let banner = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(field_w, 28.0));
+        p.rect_filled(
+            banner,
+            CornerRadius::same(6),
+            Color32::from_rgba_unmultiplied(239, 68, 68, 28),
+        );
+        p.text(
+            Pos2::new(banner.left() + 10.0, banner.center().y - 1.0),
+            Align2::LEFT_CENTER,
+            msg,
+            FontId::proportional(12.5),
+            theme::TEXT_ERROR,
+        );
+        y += 38.0;
+    } else if let Some((msg, _)) = modal.success.as_ref() {
+        let banner = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(field_w, 28.0));
+        p.rect_filled(
+            banner,
+            CornerRadius::same(6),
+            Color32::from_rgba_unmultiplied(16, 185, 129, 32),
+        );
+        p.text(
+            Pos2::new(banner.left() + 10.0, banner.center().y - 1.0),
+            Align2::LEFT_CENTER,
+            msg,
+            FontId::proportional(12.5),
+            Color32::from_rgb(0x10, 0xb9, 0x81),
+        );
+        y += 38.0;
+    }
+
+    p.text(
+        Pos2::new(x0, y + 8.0),
+        Align2::LEFT_CENTER,
+        "New Directory Path",
+        FontId::proportional(12.5),
+        theme::TEXT_MUTED,
+    );
+    y += 22.0;
+
+    let enter = draw_inline_input(
+        ui,
+        Rect::from_min_size(Pos2::new(x0, y), Vec2::new(field_w, 36.0)),
+        "db_modal_path",
+        r"e.g. D:\SecureData\Keybox",
+        &mut modal.new_path,
+        false,
+    );
+    y += 46.0;
+
+    ui.painter().text(
+        Pos2::new(x0, y + 6.0),
+        Align2::LEFT_CENTER,
+        "The keybox.db file will be moved to this folder.",
+        FontId::proportional(12.0),
+        theme::TEXT_MUTED,
+    );
+    y += 28.0;
+
+    let save_rect = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(field_w, 38.0));
+    let save_resp = ui.interact(save_rect, ui.scope_id().with("db_modal_save"), Sense::click());
+    let save_bg = if save_resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        theme::ACCENT_HOVER
+    } else {
+        theme::ACCENT_PRIMARY
+    };
+    let sp = ui.painter();
+    sp.rect_filled(save_rect, CornerRadius::same(8), save_bg);
+    sp.text(
+        Pos2::new(save_rect.center().x, save_rect.center().y - 1.0),
+        Align2::CENTER_CENTER,
+        "Move Database",
+        theme::bold_font(13.5),
+        theme::ACCENT_BTN_TEXT,
+    );
+
+    let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let clicked_outside = backdrop_resp.clicked()
+        && !modal_rect.contains(
+            ui.input(|i| i.pointer.hover_pos())
+                .unwrap_or(modal_rect.center()),
+        );
+    if close_resp.clicked() || esc || clicked_outside {
+        *modal_slot = None;
+        return None;
+    }
+
+    if (save_resp.clicked() || enter) && modal.success.is_none() {
+        let trimmed = modal.new_path.trim();
+        if trimmed.is_empty() {
+            modal.error = Some("Please enter a directory path.".to_owned());
+            return None;
+        }
+        modal.error = None;
+        return Some(trimmed.to_owned());
+    }
+    None
+}
+
+fn draw_password_modal(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    modal_slot: &mut Option<PasswordModal>,
+) -> Option<(String, String)> {
+    let modal = modal_slot.as_mut()?;
+    let now = ui.input(|i| i.time);
+
+    if let Some((_, started)) = modal.success.as_mut() {
+        let start = *started.get_or_insert(now);
+        if now - start >= 1.5 {
+            *modal_slot = None;
+            return None;
+        }
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(100));
+    }
+
+    let modal_w = 380.0_f32.min(rect.width() - 48.0).max(260.0);
+    let has_banner = modal.error.is_some() || modal.success.is_some();
+    let modal_h = if has_banner { 374.0 } else { 336.0 };
+    let modal_rect = Rect::from_center_size(rect.center(), Vec2::new(modal_w, modal_h));
+
+    let backdrop_resp = ui.interact(
+        rect,
+        ui.scope_id().with("pw_modal_backdrop"),
+        Sense::click(),
+    );
+    let p = ui.painter();
+    p.rect_filled(
+        rect,
+        CornerRadius::ZERO,
+        Color32::from_rgba_unmultiplied(5, 6, 9, 175),
+    );
+    p.rect_filled(modal_rect, CornerRadius::same(14), theme::BG_SURFACE);
+    p.rect_stroke(
+        modal_rect,
+        CornerRadius::same(14),
+        Stroke::new(1.0, theme::BORDER_STRONG),
+        StrokeKind::Inside,
+    );
+
+    let close_rect = Rect::from_center_size(
+        Pos2::new(modal_rect.right() - 28.0, modal_rect.top() + 28.0),
+        Vec2::splat(26.0),
+    );
+    let close_resp = ui.interact(close_rect, ui.scope_id().with("pw_modal_close"), Sense::click());
+    let close_col = if close_resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        theme::TEXT_MAIN
+    } else {
+        theme::TEXT_MUTED
+    };
+    let cc = close_rect.center();
+    let p = ui.painter();
+    p.line_segment(
+        [Pos2::new(cc.x - 5.0, cc.y - 5.0), Pos2::new(cc.x + 5.0, cc.y + 5.0)],
+        Stroke::new(1.6, close_col),
+    );
+    p.line_segment(
+        [Pos2::new(cc.x + 5.0, cc.y - 5.0), Pos2::new(cc.x - 5.0, cc.y + 5.0)],
+        Stroke::new(1.6, close_col),
+    );
+    p.text(
+        Pos2::new(modal_rect.left() + 24.0, modal_rect.top() + 28.0),
+        Align2::LEFT_CENTER,
+        "Update Master Password",
+        theme::bold_font(16.0),
+        theme::TEXT_MAIN,
+    );
+
+    let x0 = modal_rect.left() + 24.0;
+    let field_w = modal_w - 48.0;
+    let mut y = modal_rect.top() + 58.0;
+
+    if let Some(msg) = modal.error.as_deref() {
+        let banner = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(field_w, 28.0));
+        p.rect_filled(
+            banner,
+            CornerRadius::same(6),
+            Color32::from_rgba_unmultiplied(239, 68, 68, 28),
+        );
+        p.text(
+            Pos2::new(banner.left() + 10.0, banner.center().y - 1.0),
+            Align2::LEFT_CENTER,
+            msg,
+            FontId::proportional(12.5),
+            theme::TEXT_ERROR,
+        );
+        y += 38.0;
+    } else if let Some((msg, _)) = modal.success.as_ref() {
+        let banner = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(field_w, 28.0));
+        p.rect_filled(
+            banner,
+            CornerRadius::same(6),
+            Color32::from_rgba_unmultiplied(16, 185, 129, 32),
+        );
+        p.text(
+            Pos2::new(banner.left() + 10.0, banner.center().y - 1.0),
+            Align2::LEFT_CENTER,
+            msg,
+            FontId::proportional(12.5),
+            Color32::from_rgb(0x10, 0xb9, 0x81),
+        );
+        y += 38.0;
+    }
+
+    let mut enter = false;
+    let fields = [
+        ("Current Password", "Enter current password", "pw_old"),
+        ("New Password", "Enter new password", "pw_new"),
+        ("Confirm New Password", "Confirm new password", "pw_confirm"),
+    ];
+    for (idx, (label, hint, id)) in fields.into_iter().enumerate() {
+        ui.painter().text(
+            Pos2::new(x0, y + 8.0),
+            Align2::LEFT_CENTER,
+            label,
+            FontId::proportional(12.5),
+            theme::TEXT_MUTED,
+        );
+        y += 22.0;
+        let value = match idx {
+            0 => &mut modal.old_password,
+            1 => &mut modal.new_password,
+            _ => &mut modal.confirm_password,
+        };
+        enter |= draw_inline_input(
+            ui,
+            Rect::from_min_size(Pos2::new(x0, y), Vec2::new(field_w, 36.0)),
+            id,
+            hint,
+            value,
+            true,
+        );
+        y += 48.0;
+    }
+
+    let save_rect = Rect::from_min_size(Pos2::new(x0, y + 6.0), Vec2::new(field_w, 38.0));
+    let save_resp = ui.interact(save_rect, ui.scope_id().with("pw_modal_save"), Sense::click());
+    let save_bg = if save_resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        theme::ACCENT_HOVER
+    } else {
+        theme::ACCENT_PRIMARY
+    };
+    let sp = ui.painter();
+    sp.rect_filled(save_rect, CornerRadius::same(8), save_bg);
+    sp.text(
+        Pos2::new(save_rect.center().x, save_rect.center().y - 1.0),
+        Align2::CENTER_CENTER,
+        "Save Password",
+        theme::bold_font(13.5),
+        theme::ACCENT_BTN_TEXT,
+    );
+
+    let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let clicked_outside = backdrop_resp.clicked() && !modal_rect.contains(
+        ui.input(|i| i.pointer.hover_pos()).unwrap_or(modal_rect.center()),
+    );
+    if close_resp.clicked() || esc || clicked_outside {
+        *modal_slot = None;
+        return None;
+    }
+
+    if (save_resp.clicked() || enter) && modal.success.is_none() {
+        if modal.old_password.is_empty()
+            || modal.new_password.is_empty()
+            || modal.confirm_password.is_empty()
+        {
+            modal.error = Some("Please fill in all fields.".to_owned());
+            return None;
+        }
+        if modal.new_password != modal.confirm_password {
+            modal.error = Some("New passwords do not match.".to_owned());
+            return None;
+        }
+        modal.error = None;
+        return Some((modal.old_password.clone(), modal.new_password.clone()));
+    }
+
+    None
 }
 
 fn draw_action_button(

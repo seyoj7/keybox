@@ -8,6 +8,7 @@ const WINDOW_MAX: [f32; 2] = [1920.0, 1080.0];
 const WINDOW_DEFAULT: [f32; 2] = [1080.0, 720.0];
 
 fn main() -> eframe::Result {
+    let config = core::storage::load_config();
     let saved = core::storage::load_ui_state();
     let window_size = match saved {
         Some(s) => [
@@ -49,6 +50,7 @@ fn main() -> eframe::Result {
                 window_size,
                 window_pos,
                 sidebar_width,
+                config,
             )))
         }),
     )

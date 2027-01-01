@@ -1,17 +1,16 @@
 use eframe::egui::{self, CursorIcon, Pos2, Rect, ResizeDirection, Vec2, ViewportCommand};
+use std::path::Path;
 use std::time::{Duration, Instant};
 use zeroize::{Zeroize, Zeroizing};
 
 use keybox_rs::components::{footer, navbar, side_rays};
 use keybox_rs::core::crypto::KEY_LEN;
 use keybox_rs::core::model::{self, EntryData, SeedPhraseData, Vault};
-use keybox_rs::core::storage::{self, Database, Table};
+use keybox_rs::core::storage::{self, AppConfig, Database, Table};
 use keybox_rs::screens::{login, vault};
 use keybox_rs::theme;
 
-const DB_PATH: &str = "keybox.db";
 const META_PROFILES: &str = "profiles";
-const SETTING_AUTO_LOCK: &str = "auto_lock";
 
 pub struct App {
     logo: egui::TextureHandle,
@@ -22,6 +21,7 @@ pub struct App {
     error: Option<String>,
     unlocked: bool,
     is_setup_mode: bool,
+    config: AppConfig,
     db: Option<Database>,
     vault_key: Option<Zeroizing<[u8; KEY_LEN]>>,
     vault: vault::VaultState,
@@ -36,14 +36,14 @@ impl App {
         window_size: [f32; 2],
         window_pos: Option<[f32; 2]>,
         sidebar_width: f32,
+        config: AppConfig,
     ) -> Self {
-        let (db, is_setup_mode, auto_lock, error) = match Database::open(DB_PATH) {
+        let (db, is_setup_mode, error) = match Database::open(&config.db_path) {
             Ok(db) => {
                 let initialized = model::is_vault_initialized(&db).unwrap_or(false);
-                let auto_lock = db.get_setting(SETTING_AUTO_LOCK).ok().flatten();
-                (Some(db), !initialized, auto_lock, None)
+                (Some(db), !initialized, None)
             }
-            Err(err) => (None, false, None, Some(err.to_string())),
+            Err(err) => (None, false, Some(err.to_string())),
         };
 
         Self {
@@ -59,7 +59,9 @@ impl App {
             vault_key: None,
             vault: vault::VaultState::default()
                 .with_sidebar_width(sidebar_width)
-                .with_auto_lock(auto_lock.as_deref()),
+                .with_auto_lock(Some(&config.auto_lock))
+                .with_vault_path(config.db_path.clone()),
+            config,
             window_size,
             window_pos,
             last_activity: Instant::now(),
@@ -338,8 +340,94 @@ impl App {
             }
         }
 
+        if let Some((old_pw, new_pw)) = action.change_password {
+            let old_pw = Zeroizing::new(old_pw);
+            let new_pw = Zeroizing::new(new_pw);
+            match model::change_master_password(db, &old_pw, &new_pw) {
+                Ok(new_key) => {
+                    self.vault_key = Some(new_key);
+                    self.vault.set_password_modal_success(
+                        "Master password updated successfully!".to_owned(),
+                    );
+                }
+                Err(err) => {
+                    self.vault.set_password_modal_error(err.to_string());
+                }
+            }
+        }
+        if let Some(target_input) = action.move_db {
+            self.relocate_database(&target_input);
+            return;
+        }
         if changed {
             self.refresh_vault_lists();
+        }
+    }
+
+    fn relocate_database(&mut self, input: &str) {
+        let old_path = Path::new(&self.config.db_path).to_path_buf();
+        let target = storage::resolve_target_db_path(input);
+        if target == old_path {
+            self.vault
+                .set_db_modal_error("Database is already at that location.".to_owned());
+            return;
+        }
+
+        self.db = None;
+
+        let target_existed = target.exists();
+        if let Err(err) = storage::copy_and_verify_db(&old_path, &target) {
+            if !target_existed {
+                let _ = std::fs::remove_file(&target);
+            }
+            self.db = Database::open(&old_path).ok();
+            self.vault
+                .set_db_modal_error(format!("Failed to copy database: {err}"));
+            return;
+        }
+
+        let target_str = target.to_string_lossy().into_owned();
+        let mut next_config = self.config.clone();
+        next_config.db_path = target_str.clone();
+        if let Err(err) = storage::save_config(&next_config) {
+            if !target_existed {
+                let _ = std::fs::remove_file(&target);
+            }
+            self.db = Database::open(&old_path).ok();
+            self.vault
+                .set_db_modal_error(format!("Failed to save config: {err}"));
+            return;
+        }
+
+        match Database::open(&target) {
+            Ok(new_db) => {
+                self.db = Some(new_db);
+                self.config = next_config;
+                self.vault.set_vault_path(target_str);
+                let warnings = storage::remove_db_files(&old_path);
+                if warnings.is_empty() {
+                    self.vault
+                        .set_db_modal_success("Database moved successfully!".to_owned());
+                } else {
+                    self.vault.set_db_modal_success(
+                        "Database moved, but old files could not be removed.".to_owned(),
+                    );
+                    self.vault.set_error(format!(
+                        "Could not remove old database files: {}",
+                        warnings.join(", ")
+                    ));
+                }
+                self.refresh_vault_lists();
+            }
+            Err(err) => {
+                if !target_existed {
+                    let _ = std::fs::remove_file(&target);
+                }
+                let _ = storage::save_config(&self.config);
+                self.db = Database::open(&old_path).ok();
+                self.vault
+                    .set_db_modal_error(format!("Failed to reopen database: {err}"));
+            }
         }
     }
 
@@ -401,10 +489,9 @@ impl eframe::App for App {
 
                     let prev_auto_lock = self.vault.auto_lock();
                     let action = vault::draw(ui, full_rect, &self.logo, &mut self.vault);
-                    if self.vault.auto_lock() != prev_auto_lock
-                        && let Some(db) = self.db.as_ref()
-                    {
-                        let _ = db.save_setting(SETTING_AUTO_LOCK, self.vault.auto_lock());
+                    if self.vault.auto_lock() != prev_auto_lock {
+                        self.config.auto_lock = self.vault.auto_lock().to_owned();
+                        let _ = storage::save_config(&self.config);
                     }
                     self.handle_vault_action(ui.ctx(), action);
                     handle_window_resize(ui, full_rect);
@@ -456,9 +543,6 @@ impl Drop for App {
     fn drop(&mut self) {
         self.password.zeroize();
         self.confirm_password.zeroize();
-        if let Some(db) = self.db.as_ref() {
-            let _ = db.save_setting(SETTING_AUTO_LOCK, self.vault.auto_lock());
-        }
         storage::save_ui_state(&storage::UiState {
             window_width: self.window_size[0],
             window_height: self.window_size[1],

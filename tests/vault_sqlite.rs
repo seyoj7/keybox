@@ -121,28 +121,3 @@ fn corrupted_database_fails_integrity_check() {
     assert!(matches!(Database::open(&db_path), Err(DbError::Corrupt(_))));
     let _ = fs::remove_dir_all(&dir);
 }
-
-#[test]
-fn settings_table_saves_and_overwrites() {
-    let (dir, db_path) = temp_db_path("settings");
-    let db = Database::open(&db_path).expect("open db");
-
-    assert_eq!(db.get_setting("auto_lock").unwrap(), None);
-
-    db.save_setting("auto_lock", "15 minutes")
-        .expect("save setting");
-    assert_eq!(
-        db.get_setting("auto_lock").unwrap().as_deref(),
-        Some("15 minutes")
-    );
-
-    db.save_setting("auto_lock", "Never")
-        .expect("overwrite setting");
-    assert_eq!(
-        db.get_setting("auto_lock").unwrap().as_deref(),
-        Some("Never")
-    );
-
-    drop(db);
-    let _ = fs::remove_dir_all(&dir);
-}
