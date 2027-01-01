@@ -69,11 +69,28 @@ pub fn default_db_path() -> PathBuf {
     app_file_path(DEFAULT_DB_PATH)
 }
 
-pub fn load_config_from(path: &Path) -> AppConfig {
-    fs::read_to_string(path)
-        .ok()
-        .and_then(|content| serde_json::from_str(&content).ok())
-        .unwrap_or_default()
+pub fn load_config_from(path: &Path) -> Result<AppConfig, DbError> {
+    let content = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(AppConfig::default());
+        }
+        Err(err) => return Err(err.into()),
+    };
+    serde_json::from_str(&content)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err).into())
+}
+
+#[cfg(unix)]
+fn set_owner_only_permissions(path: &Path) -> Result<(), DbError> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn set_owner_only_permissions(_path: &Path) -> Result<(), DbError> {
+    Ok(())
 }
 
 pub fn save_config_to(path: &Path, config: &AppConfig) -> Result<(), DbError> {
@@ -85,10 +102,11 @@ pub fn save_config_to(path: &Path, config: &AppConfig) -> Result<(), DbError> {
     let json = serde_json::to_string_pretty(config)
         .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
     fs::write(path, json)?;
+    set_owner_only_permissions(path)?;
     Ok(())
 }
 
-pub fn load_config() -> AppConfig {
+pub fn load_config() -> Result<AppConfig, DbError> {
     load_config_from(&config_path())
 }
 
@@ -117,6 +135,7 @@ pub fn copy_and_verify_db(src: &Path, dst: &Path) -> Result<(), DbError> {
     }
     let src_len = fs::metadata(src)?.len();
     fs::copy(src, dst)?;
+    set_owner_only_permissions(dst)?;
     let dst_len = fs::metadata(dst)?.len();
     if src_len != dst_len {
         return Err(DbError::Corrupt("copied database size mismatch"));
@@ -243,6 +262,9 @@ impl Database {
 
         let existed = path.exists();
         let conn = Connection::open(path)?;
+        if !existed {
+            set_owner_only_permissions(path)?;
+        }
 
         if existed {
             let check: String = conn
@@ -282,6 +304,20 @@ impl Database {
             );
             DROP TABLE IF EXISTS settings;",
         )?;
+        Ok(())
+    }
+
+    pub fn checkpoint(&self) -> Result<(), DbError> {
+        let busy: i64 = self
+            .conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+        if busy != 0 {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "database checkpoint is busy",
+            )
+            .into());
+        }
         Ok(())
     }
 

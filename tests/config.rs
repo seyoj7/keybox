@@ -10,10 +10,10 @@ fn temp_dir(name: &str) -> PathBuf {
 }
 
 #[test]
-fn config_uses_defaults_when_missing_or_broken() {
+fn config_uses_defaults_when_missing_and_errors_when_broken() {
     let dir = temp_dir("defaults");
     let missing = dir.join("missing.json");
-    let cfg = storage::load_config_from(&missing);
+    let cfg = storage::load_config_from(&missing).expect("missing config uses defaults");
     assert_eq!(cfg.auto_lock, DEFAULT_AUTO_LOCK);
     assert_eq!(
         cfg.db_path,
@@ -22,8 +22,7 @@ fn config_uses_defaults_when_missing_or_broken() {
 
     let broken = dir.join("broken.json");
     fs::write(&broken, b"{ not valid json").expect("write broken json");
-    let cfg = storage::load_config_from(&broken);
-    assert_eq!(cfg, AppConfig::default());
+    assert!(storage::load_config_from(&broken).is_err());
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -38,7 +37,7 @@ fn config_roundtrips_all_settings() {
     };
 
     storage::save_config_to(&path, &original).expect("save config");
-    let loaded = storage::load_config_from(&path);
+    let loaded = storage::load_config_from(&path).expect("load config");
     assert_eq!(loaded, original);
 
     let _ = fs::remove_dir_all(&dir);

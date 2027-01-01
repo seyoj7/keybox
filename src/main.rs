@@ -11,16 +11,20 @@ fn main() -> eframe::Result {
     let config = core::storage::load_config();
     let saved = core::storage::load_ui_state();
     let window_size = match saved {
-        Some(s) => [
+        Some(s) if s.window_width.is_finite() && s.window_height.is_finite() => [
             s.window_width.clamp(WINDOW_MIN[0], WINDOW_MAX[0]),
             s.window_height.clamp(WINDOW_MIN[1], WINDOW_MAX[1]),
         ],
-        None => WINDOW_DEFAULT,
+        _ => WINDOW_DEFAULT,
     };
     let window_pos = saved
         .and_then(|s| s.window_x.zip(s.window_y))
+        .filter(|(x, y)| x.is_finite() && y.is_finite())
         .map(|(x, y)| [x, y]);
-    let sidebar_width = saved.map_or(theme::SIDEBAR_WIDTH, |s| s.sidebar_width);
+    let sidebar_width = saved
+        .map(|s| s.sidebar_width)
+        .filter(|w| w.is_finite())
+        .unwrap_or(theme::SIDEBAR_WIDTH);
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Keybox")

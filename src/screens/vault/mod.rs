@@ -13,6 +13,7 @@ use crate::core::model::{
     EntryData, EntrySummary, SeedPhraseData, SeedPhraseEntry, VaultEntry, VaultSeedPhrase,
 };
 use crate::theme;
+use std::time::{Duration, Instant};
 use zeroize::Zeroize;
 
 use icons::{draw_add_button, paint_search_icon};
@@ -78,6 +79,7 @@ struct PhraseForm {
 pub(super) const HOLD_ITEM_DELETE_SECS: f64 = 2.5;
 pub(super) const HOLD_PROFILE_DELETE_SECS: f64 = 2.5;
 pub(super) const HOLD_ROW_DRAG_SECS: f64 = 0.2;
+const REVEAL_TIMEOUT_SECS: f64 = 15.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum HoldTarget {
@@ -105,8 +107,8 @@ pub struct VaultState {
     phrase_form: Option<PhraseForm>,
     editing_entry: Option<(i64, PassForm)>,
     editing_phrase: Option<(i64, PhraseForm)>,
-    revealed_entry: Option<(i64, String)>,
-    revealed_phrase: Option<(i64, String)>,
+    revealed_entry: Option<(i64, String, Instant)>,
+    revealed_phrase: Option<(i64, String, Instant)>,
     pub(super) holding_delete: Option<(HoldTarget, f64)>,
     pub(super) holding_drag: Option<(HoldTarget, f64)>,
     pub(super) dragging_item: Option<HoldTarget>,
@@ -303,40 +305,44 @@ impl VaultState {
     pub fn is_entry_revealed(&self, id: i64) -> bool {
         self.revealed_entry
             .as_ref()
-            .is_some_and(|(rid, _)| *rid == id)
+            .is_some_and(|(rid, _, _)| *rid == id)
     }
 
     pub fn set_revealed_entry(&mut self, id: i64, password: String) {
-        self.revealed_entry = Some((id, password));
+        self.revealed_entry = Some((id, password, Instant::now()));
     }
 
     pub fn clear_revealed_entry(&mut self, id: i64) {
-        if self.is_entry_revealed(id) {
-            self.revealed_entry = None;
+        if self.is_entry_revealed(id)
+            && let Some((_, mut pw, _)) = self.revealed_entry.take()
+        {
+            pw.zeroize();
         }
     }
 
     pub fn is_phrase_revealed(&self, id: i64) -> bool {
         self.revealed_phrase
             .as_ref()
-            .is_some_and(|(rid, _)| *rid == id)
+            .is_some_and(|(rid, _, _)| *rid == id)
     }
 
     pub fn set_revealed_phrase(&mut self, id: i64, phrase: String) {
-        self.revealed_phrase = Some((id, phrase));
+        self.revealed_phrase = Some((id, phrase, Instant::now()));
     }
 
     pub fn clear_revealed_phrase(&mut self, id: i64) {
-        if self.is_phrase_revealed(id) {
-            self.revealed_phrase = None;
+        if self.is_phrase_revealed(id)
+            && let Some((_, mut phrase, _)) = self.revealed_phrase.take()
+        {
+            phrase.zeroize();
         }
     }
 
     pub fn clear_sensitive(&mut self) {
-        if let Some((_, mut pw)) = self.revealed_entry.take() {
+        if let Some((_, mut pw, _)) = self.revealed_entry.take() {
             pw.zeroize();
         }
-        if let Some((_, mut phrase)) = self.revealed_phrase.take() {
+        if let Some((_, mut phrase, _)) = self.revealed_phrase.take() {
             phrase.zeroize();
         }
         if let Some(mut form) = self.pass_form.take() {
@@ -403,6 +409,29 @@ pub fn draw(
     logo: &TextureHandle,
     state: &mut VaultState,
 ) -> VaultAction {
+    if let Some((_, _, revealed_at)) = &state.revealed_entry {
+        let elapsed = revealed_at.elapsed().as_secs_f64();
+        if elapsed >= REVEAL_TIMEOUT_SECS {
+            if let Some((_, mut pw, _)) = state.revealed_entry.take() {
+                pw.zeroize();
+            }
+        } else {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(REVEAL_TIMEOUT_SECS - elapsed));
+        }
+    }
+    if let Some((_, _, revealed_at)) = &state.revealed_phrase {
+        let elapsed = revealed_at.elapsed().as_secs_f64();
+        if elapsed >= REVEAL_TIMEOUT_SECS {
+            if let Some((_, mut phrase, _)) = state.revealed_phrase.take() {
+                phrase.zeroize();
+            }
+        } else {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(REVEAL_TIMEOUT_SECS - elapsed));
+        }
+    }
+
     let sidebar_rect = Rect::from_min_size(rect.min, Vec2::new(state.sidebar_width, rect.height()));
     let main_rect = Rect::from_min_max(Pos2::new(sidebar_rect.right(), rect.top()), rect.max);
 
@@ -673,8 +702,8 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
                 let revealed = state
                     .revealed_entry
                     .as_ref()
-                    .filter(|(id, _)| *id == entry.id)
-                    .map(|(_, pw)| pw.as_str());
+                    .filter(|(id, _, _)| *id == entry.id)
+                    .map(|(_, pw, _)| pw.as_str());
                 let (copy_secret, toggle, edit, delete, drop_above) = draw_item_row(
                     ui,
                     width,
@@ -742,8 +771,8 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
                 let revealed = state
                     .revealed_phrase
                     .as_ref()
-                    .filter(|(id, _)| *id == phrase.id)
-                    .map(|(_, text)| text.as_str());
+                    .filter(|(id, _, _)| *id == phrase.id)
+                    .map(|(_, text, _)| text.as_str());
                 let (copy_secret, toggle, edit, delete, drop_above) = draw_item_row(
                     ui,
                     width,

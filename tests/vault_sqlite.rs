@@ -14,7 +14,7 @@ fn temp_db_path(name: &str) -> (PathBuf, PathBuf) {
 fn password_and_seed_phrase_crud() {
     let (dir, db_path) = temp_db_path("crud");
     let db = Database::open(&db_path).expect("open db");
-    let key = model::setup_vault(&db, "secret").expect("setup");
+    let key = model::setup_vault(&db, "secret-password").expect("setup");
     let vault = Vault::new(&db, key);
 
     let id = vault

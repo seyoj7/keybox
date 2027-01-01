@@ -482,6 +482,10 @@ fn draw_password_modal(
             modal.error = Some("New passwords do not match.".to_owned());
             return None;
         }
+        if modal.new_password.chars().count() < crate::core::model::MIN_MASTER_PASSWORD_LEN {
+            modal.error = Some(crate::core::model::VaultError::WeakPassword.to_string());
+            return None;
+        }
         modal.error = None;
         return Some((modal.old_password.clone(), modal.new_password.clone()));
     }

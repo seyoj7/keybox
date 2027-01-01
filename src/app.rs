@@ -20,6 +20,7 @@ pub struct App {
     show_password: bool,
     show_confirm_password: bool,
     error: Option<String>,
+    init_error: Option<String>,
     unlocked: bool,
     is_setup_mode: bool,
     config: AppConfig,
@@ -38,14 +39,22 @@ impl App {
         window_size: [f32; 2],
         window_pos: Option<[f32; 2]>,
         sidebar_width: f32,
-        config: AppConfig,
+        config_result: Result<AppConfig, storage::DbError>,
     ) -> Self {
-        let (db, is_setup_mode, error) = match Database::open(&config.db_path) {
-            Ok(db) => {
-                let initialized = model::is_vault_initialized(&db).unwrap_or(false);
-                (Some(db), !initialized, None)
-            }
-            Err(err) => (None, false, Some(err.to_string())),
+        let (config, db, is_setup_mode, init_error) = match config_result {
+            Ok(config) => match Database::open(&config.db_path) {
+                Ok(db) => match model::is_vault_initialized(&db) {
+                    Ok(initialized) => (config, Some(db), !initialized, None),
+                    Err(err) => (config, None, false, Some(err.to_string())),
+                },
+                Err(err) => (config, None, false, Some(err.to_string())),
+            },
+            Err(err) => (
+                AppConfig::default(),
+                None,
+                false,
+                Some(format!("Failed to load config.json: {err}")),
+            ),
         };
 
         Self {
@@ -54,7 +63,8 @@ impl App {
             confirm_password: String::new(),
             show_password: false,
             show_confirm_password: false,
-            error,
+            error: None,
+            init_error,
             unlocked: false,
             is_setup_mode,
             db,
@@ -82,6 +92,10 @@ impl App {
         };
 
         let result = if self.is_setup_mode {
+            if self.password.chars().count() < model::MIN_MASTER_PASSWORD_LEN {
+                self.error = Some(model::VaultError::WeakPassword.to_string());
+                return;
+            }
             if self.password != self.confirm_password {
                 self.error = Some("Passwords do not match.".to_owned());
                 return;
@@ -113,8 +127,20 @@ impl App {
             return;
         };
         let v = Vault::new(db, key.clone());
-        let entries = v.list_entries().unwrap_or_default();
-        let phrases = v.list_seed_phrases().unwrap_or_default();
+        let entries = match v.list_entries() {
+            Ok(entries) => entries,
+            Err(err) => {
+                self.vault.set_error(err.to_string());
+                return;
+            }
+        };
+        let phrases = match v.list_seed_phrases() {
+            Ok(phrases) => phrases,
+            Err(err) => {
+                self.vault.set_error(err.to_string());
+                return;
+            }
+        };
         self.vault.set_items(entries, phrases, &load_profiles(db));
     }
 
@@ -372,19 +398,34 @@ impl App {
     fn relocate_database(&mut self, input: &str) {
         let old_path = Path::new(&self.config.db_path).to_path_buf();
         let target = storage::resolve_target_db_path(input);
-        if target == old_path {
+        let same_location = target == old_path
+            || match (canonical_db_path(&old_path), canonical_db_path(&target)) {
+                (Some(old_canon), Some(target_canon)) => old_canon == target_canon,
+                _ => false,
+            };
+        if same_location {
             self.vault
                 .set_db_modal_error("Database is already at that location.".to_owned());
+            return;
+        }
+        if target.exists() {
+            self.vault
+                .set_db_modal_error("A file already exists at that location.".to_owned());
+            return;
+        }
+
+        if let Some(db) = self.db.as_ref()
+            && let Err(err) = db.checkpoint()
+        {
+            self.vault
+                .set_db_modal_error(format!("Failed to checkpoint database: {err}"));
             return;
         }
 
         self.db = None;
 
-        let target_existed = target.exists();
         if let Err(err) = storage::copy_and_verify_db(&old_path, &target) {
-            if !target_existed {
-                let _ = std::fs::remove_file(&target);
-            }
+            let _ = std::fs::remove_file(&target);
             self.db = Database::open(&old_path).ok();
             self.vault
                 .set_db_modal_error(format!("Failed to copy database: {err}"));
@@ -395,9 +436,7 @@ impl App {
         let mut next_config = self.config.clone();
         next_config.db_path = target_str.clone();
         if let Err(err) = storage::save_config(&next_config) {
-            if !target_existed {
-                let _ = std::fs::remove_file(&target);
-            }
+            let _ = std::fs::remove_file(&target);
             self.db = Database::open(&old_path).ok();
             self.vault
                 .set_db_modal_error(format!("Failed to save config: {err}"));
@@ -425,9 +464,7 @@ impl App {
                 self.refresh_vault_lists();
             }
             Err(err) => {
-                if !target_existed {
-                    let _ = std::fs::remove_file(&target);
-                }
+                let _ = std::fs::remove_file(&target);
                 let _ = storage::save_config(&self.config);
                 self.db = Database::open(&old_path).ok();
                 self.vault
@@ -550,7 +587,9 @@ impl eframe::App for App {
 
                 ui.scope_builder(egui::UiBuilder::new().max_rect(content_rect), |ui| {
                     ui.vertical_centered(|ui| {
-                        if login::draw(
+                        if let Some(err) = self.init_error.as_deref() {
+                            draw_init_error(ui, content_rect.height(), err);
+                        } else if login::draw(
                             ui,
                             content_rect.height(),
                             self.is_setup_mode,
@@ -570,6 +609,7 @@ impl eframe::App for App {
 
 impl Drop for App {
     fn drop(&mut self) {
+        self.clear_clipboard_if_owned();
         self.password.zeroize();
         self.confirm_password.zeroize();
         storage::save_ui_state(&storage::UiState {
@@ -580,6 +620,38 @@ impl Drop for App {
             sidebar_width: self.vault.sidebar_width(),
         });
     }
+}
+
+fn draw_init_error(ui: &mut egui::Ui, available_h: f32, err: &str) {
+    ui.add_space((available_h * 0.35).max(32.0));
+    ui.label(
+        egui::RichText::new("Unable to open vault")
+            .font(theme::bold_font(28.0))
+            .color(theme::TEXT_MAIN),
+    );
+    ui.add_space(12.0);
+    ui.label(
+        egui::RichText::new(err)
+            .font(egui::FontId::proportional(14.0))
+            .color(theme::TEXT_ERROR),
+    );
+    ui.add_space(8.0);
+    ui.label(
+        egui::RichText::new("Fix or restore the database file and restart Keybox.")
+            .font(egui::FontId::proportional(13.0))
+            .color(theme::TEXT_MUTED),
+    );
+}
+
+fn canonical_db_path(path: &Path) -> Option<std::path::PathBuf> {
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        return Some(canon);
+    }
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty())?;
+    let file_name = path.file_name()?;
+    std::fs::canonicalize(parent)
+        .ok()
+        .map(|p| p.join(file_name))
 }
 
 fn load_profiles(db: &Database) -> Vec<String> {

@@ -10,13 +10,20 @@ const META_SALT: &str = "master_salt";
 const META_NONCE: &str = "verification_nonce";
 const META_TOKEN: &str = "verification_token";
 const DEFAULT_PROFILE: &str = "Default";
+pub const MIN_MASTER_PASSWORD_LEN: usize = 12;
 
 #[derive(Debug)]
 pub enum VaultError {
     InvalidPassword,
+    WeakPassword,
     NotInitialized,
     AlreadyInitialized,
     NotFound(i64),
+    CorruptRow {
+        table: &'static str,
+        id: i64,
+        source: Box<VaultError>,
+    },
     Crypto(CryptoError),
     Db(DbError),
     Serialization,
@@ -26,9 +33,16 @@ impl fmt::Display for VaultError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidPassword => write!(f, "Invalid master password."),
+            Self::WeakPassword => write!(
+                f,
+                "Master password must be at least {MIN_MASTER_PASSWORD_LEN} characters."
+            ),
             Self::NotInitialized => write!(f, "Vault is not initialized."),
             Self::AlreadyInitialized => write!(f, "Vault is already initialized."),
             Self::NotFound(id) => write!(f, "Entry {id} not found."),
+            Self::CorruptRow { table, id, source } => {
+                write!(f, "Failed to decrypt {table} row {id}: {source}")
+            }
             Self::Crypto(err) => write!(f, "{err}"),
             Self::Db(err) => write!(f, "{err}"),
             Self::Serialization => write!(f, "Failed to process vault entry data."),
@@ -123,10 +137,21 @@ pub fn is_vault_initialized(db: &Database) -> Result<bool, VaultError> {
     Ok(db.get_metadata(META_SALT)?.is_some())
 }
 
+fn validate_master_password(password: &str) -> Result<(), VaultError> {
+    if password.chars().count() < MIN_MASTER_PASSWORD_LEN {
+        return Err(VaultError::WeakPassword);
+    }
+    Ok(())
+}
+
 pub fn setup_vault(db: &Database, password: &str) -> Result<Zeroizing<[u8; KEY_LEN]>, VaultError> {
-    if is_vault_initialized(db)? {
+    if is_vault_initialized(db)?
+        || !db.list_rows(Table::Passwords)?.is_empty()
+        || !db.list_rows(Table::SeedPhrases)?.is_empty()
+    {
         return Err(VaultError::AlreadyInitialized);
     }
+    validate_master_password(password)?;
     let salt = crypto::generate_salt();
     let key = crypto::derive_key(password, &salt)?;
     let (ciphertext, nonce) = crypto::encrypt(&key, VERIFICATION_TOKEN)?;
@@ -162,19 +187,25 @@ pub fn change_master_password(
     old_password: &str,
     new_password: &str,
 ) -> Result<Zeroizing<[u8; KEY_LEN]>, VaultError> {
+    validate_master_password(new_password)?;
     let old_key = unlock_vault(db, old_password)?;
     let old_vault = Vault::new(db, old_key);
 
-    let entries = old_vault
-        .list_entries()?
+    let entries = db
+        .list_rows(Table::Passwords)?
         .into_iter()
-        .map(|summary| old_vault.get_entry(summary.id))
-        .collect::<Result<Vec<_>, _>>()?;
-    let phrases = old_vault
-        .list_seed_phrases()?
+        .map(|row| Ok((row.id, old_vault.decrypt_row::<EntryData>("passwords", &row)?)))
+        .collect::<Result<Vec<_>, VaultError>>()?;
+    let phrases = db
+        .list_rows(Table::SeedPhrases)?
         .into_iter()
-        .map(|summary| old_vault.get_seed_phrase(summary.id))
-        .collect::<Result<Vec<_>, _>>()?;
+        .map(|row| {
+            Ok((
+                row.id,
+                old_vault.decrypt_row::<SeedPhraseData>("seed_phrases", &row)?,
+            ))
+        })
+        .collect::<Result<Vec<_>, VaultError>>()?;
 
     let new_salt = crypto::generate_salt();
     let new_key = crypto::derive_key(new_password, &new_salt)?;
@@ -182,27 +213,14 @@ pub fn change_master_password(
 
     let new_vault = Vault::new(db, new_key);
     let mut updated_entries = Vec::with_capacity(entries.len());
-    for entry in entries {
-        let data = EntryData {
-            website: entry.website,
-            username: entry.username,
-            password: entry.password,
-            profile: entry.profile,
-            icon: entry.icon,
-            color: entry.color,
-        };
+    for (id, data) in entries {
         let (ciphertext, row_nonce) = new_vault.encrypt_json(&data)?;
-        updated_entries.push((entry.id, ciphertext, row_nonce));
+        updated_entries.push((id, ciphertext, row_nonce));
     }
     let mut updated_phrases = Vec::with_capacity(phrases.len());
-    for phrase in phrases {
-        let data = SeedPhraseData {
-            name: phrase.name,
-            phrase: phrase.phrase,
-            profile: phrase.profile,
-        };
+    for (id, data) in phrases {
         let (ciphertext, row_nonce) = new_vault.encrypt_json(&data)?;
-        updated_phrases.push((phrase.id, ciphertext, row_nonce));
+        updated_phrases.push((id, ciphertext, row_nonce));
     }
 
     db.with_transaction(|| {
@@ -245,21 +263,32 @@ impl<'a> Vault<'a> {
         serde_json::from_slice(&plaintext).map_err(|_| VaultError::Serialization)
     }
 
+    fn decrypt_row<T: DeserializeOwned>(
+        &self,
+        table: &'static str,
+        row: &EncryptedRow,
+    ) -> Result<T, VaultError> {
+        self.decrypt_json(row).map_err(|err| VaultError::CorruptRow {
+            table,
+            id: row.id,
+            source: Box::new(err),
+        })
+    }
+
     pub fn list_entries(&self) -> Result<Vec<EntrySummary>, VaultError> {
         let mut out = Vec::new();
         for row in self.db.list_rows(Table::Passwords)? {
-            if let Ok(data) = self.decrypt_json::<EntryData>(&row) {
-                out.push(EntrySummary {
-                    id: row.id,
-                    website: data.website,
-                    username: data.username,
-                    profile: data.profile,
-                    icon: data.icon,
-                    color: data.color,
-                    created_at: row.created_at,
-                    updated_at: row.updated_at,
-                });
-            }
+            let data = self.decrypt_row::<EntryData>("passwords", &row)?;
+            out.push(EntrySummary {
+                id: row.id,
+                website: data.website,
+                username: data.username,
+                profile: data.profile,
+                icon: data.icon,
+                color: data.color,
+                created_at: row.created_at,
+                updated_at: row.updated_at,
+            });
         }
         Ok(out)
     }
@@ -303,15 +332,14 @@ impl<'a> Vault<'a> {
     pub fn list_seed_phrases(&self) -> Result<Vec<VaultSeedPhrase>, VaultError> {
         let mut out = Vec::new();
         for row in self.db.list_rows(Table::SeedPhrases)? {
-            if let Ok(data) = self.decrypt_json::<SeedPhraseData>(&row) {
-                out.push(VaultSeedPhrase {
-                    id: row.id,
-                    name: data.name,
-                    profile: data.profile,
-                    created_at: row.created_at,
-                    updated_at: row.updated_at,
-                });
-            }
+            let data = self.decrypt_row::<SeedPhraseData>("seed_phrases", &row)?;
+            out.push(VaultSeedPhrase {
+                id: row.id,
+                name: data.name,
+                profile: data.profile,
+                created_at: row.created_at,
+                updated_at: row.updated_at,
+            });
         }
         Ok(out)
     }
