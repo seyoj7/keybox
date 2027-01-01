@@ -194,7 +194,12 @@ pub fn change_master_password(
     let entries = db
         .list_rows(Table::Passwords)?
         .into_iter()
-        .map(|row| Ok((row.id, old_vault.decrypt_row::<EntryData>("passwords", &row)?)))
+        .map(|row| {
+            Ok((
+                row.id,
+                old_vault.decrypt_row::<EntryData>("passwords", &row)?,
+            ))
+        })
         .collect::<Result<Vec<_>, VaultError>>()?;
     let phrases = db
         .list_rows(Table::SeedPhrases)?
@@ -268,11 +273,12 @@ impl<'a> Vault<'a> {
         table: &'static str,
         row: &EncryptedRow,
     ) -> Result<T, VaultError> {
-        self.decrypt_json(row).map_err(|err| VaultError::CorruptRow {
-            table,
-            id: row.id,
-            source: Box::new(err),
-        })
+        self.decrypt_json(row)
+            .map_err(|err| VaultError::CorruptRow {
+                table,
+                id: row.id,
+                source: Box::new(err),
+            })
     }
 
     pub fn list_entries(&self) -> Result<Vec<EntrySummary>, VaultError> {

@@ -403,45 +403,38 @@ impl VaultState {
     }
 }
 
+fn tick_revealed(ctx: &egui::Context, slot: &mut Option<(i64, String, Instant)>) {
+    let Some((_, _, revealed_at)) = slot.as_ref() else {
+        return;
+    };
+    let elapsed = revealed_at.elapsed().as_secs_f64();
+    if elapsed >= REVEAL_TIMEOUT_SECS {
+        if let Some((_, mut secret, _)) = slot.take() {
+            secret.zeroize();
+        }
+    } else {
+        ctx.request_repaint_after(Duration::from_secs_f64(REVEAL_TIMEOUT_SECS - elapsed));
+    }
+}
+
 pub fn draw(
     ui: &mut egui::Ui,
     rect: Rect,
     logo: &TextureHandle,
     state: &mut VaultState,
 ) -> VaultAction {
-    if let Some((_, _, revealed_at)) = &state.revealed_entry {
-        let elapsed = revealed_at.elapsed().as_secs_f64();
-        if elapsed >= REVEAL_TIMEOUT_SECS {
-            if let Some((_, mut pw, _)) = state.revealed_entry.take() {
-                pw.zeroize();
-            }
-        } else {
-            ui.ctx()
-                .request_repaint_after(Duration::from_secs_f64(REVEAL_TIMEOUT_SECS - elapsed));
-        }
-    }
-    if let Some((_, _, revealed_at)) = &state.revealed_phrase {
-        let elapsed = revealed_at.elapsed().as_secs_f64();
-        if elapsed >= REVEAL_TIMEOUT_SECS {
-            if let Some((_, mut phrase, _)) = state.revealed_phrase.take() {
-                phrase.zeroize();
-            }
-        } else {
-            ui.ctx()
-                .request_repaint_after(Duration::from_secs_f64(REVEAL_TIMEOUT_SECS - elapsed));
-        }
-    }
+    tick_revealed(ui.ctx(), &mut state.revealed_entry);
+    tick_revealed(ui.ctx(), &mut state.revealed_phrase);
 
     let sidebar_rect = Rect::from_min_size(rect.min, Vec2::new(state.sidebar_width, rect.height()));
     let main_rect = Rect::from_min_max(Pos2::new(sidebar_rect.right(), rect.top()), rect.max);
 
-    let (add_profile, rename_profile, delete_profile, reorder_profiles) =
-        draw_sidebar(ui, sidebar_rect, logo, state);
+    let sidebar_action = draw_sidebar(ui, sidebar_rect, logo, state);
     let mut action = draw_main(ui, main_rect, state);
-    action.add_profile = add_profile;
-    action.rename_profile = rename_profile;
-    action.delete_profile = delete_profile;
-    action.reorder_profiles = reorder_profiles;
+    action.add_profile = sidebar_action.add_profile;
+    action.rename_profile = sidebar_action.rename_profile;
+    action.delete_profile = sidebar_action.delete_profile;
+    action.reorder_profiles = sidebar_action.reorder_profiles;
 
     let handle_rect = Rect::from_center_size(
         Pos2::new(sidebar_rect.right(), sidebar_rect.center().y),

@@ -10,21 +10,21 @@ use super::icons::{paint_gear, paint_pencil_icon, paint_plus};
 use super::rows::draw_hold_delete_button;
 use super::{HoldTarget, VaultState};
 
+#[derive(Default)]
+pub(super) struct SidebarAction {
+    pub add_profile: Option<String>,
+    pub rename_profile: Option<(String, String)>,
+    pub delete_profile: Option<String>,
+    pub reorder_profiles: Option<Vec<String>>,
+}
+
 pub(super) fn draw_sidebar(
     ui: &mut egui::Ui,
     rect: Rect,
     logo: &TextureHandle,
     state: &mut VaultState,
-) -> (
-    Option<String>,
-    Option<(String, String)>,
-    Option<String>,
-    Option<Vec<String>>,
-) {
-    let mut add_profile = None;
-    let mut rename_profile = None;
-    let mut delete_profile = None;
-    let mut reorder_profiles = None;
+) -> SidebarAction {
+    let mut action = SidebarAction::default();
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::ZERO, theme::BG_SIDEBAR);
     p.line_segment(
@@ -87,34 +87,13 @@ pub(super) fn draw_sidebar(
             Stroke::new(1.0, theme::BORDER_FOCUS),
             StrokeKind::Inside,
         );
-        let save_rect = Rect::from_center_size(
+        let (save_rect, save_resp) = draw_check_button(
+            &mut child,
             Pos2::new(row_rect.right() - 18.0, row_rect.center().y),
-            Vec2::splat(24.0),
+            24.0,
+            "save_new_profile_btn",
+            1.9,
         );
-        let save_resp = child
-            .interact(
-                save_rect,
-                child.scope_id().with("save_new_profile_btn"),
-                Sense::click(),
-            )
-            .on_hover_text("Save");
-        let save_bg = if save_resp.hovered() {
-            child.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            theme::ACCENT_HOVER
-        } else {
-            theme::ACCENT_PRIMARY
-        };
-        let sp = child.painter();
-        sp.rect_filled(save_rect, CornerRadius::same(6), save_bg);
-        let c = save_rect.center();
-        sp.add(egui::Shape::line(
-            vec![
-                Pos2::new(c.x - 4.5, c.y + 0.5),
-                Pos2::new(c.x - 1.5, c.y + 3.5),
-                Pos2::new(c.x + 5.0, c.y - 3.0),
-            ],
-            Stroke::new(1.9, theme::ACCENT_BTN_TEXT),
-        ));
 
         let inner = Rect::from_min_max(
             Pos2::new(row_rect.left() + 10.0, row_rect.top()),
@@ -142,15 +121,15 @@ pub(super) fn draw_sidebar(
                         .color(theme::TEXT_DIM),
                 ),
         );
-        let enter = enter_before
-            || (resp.lost_focus() && child.input(|i| i.key_pressed(egui::Key::Enter)));
+        let enter =
+            enter_before || (resp.lost_focus() && child.input(|i| i.key_pressed(egui::Key::Enter)));
         let esc = child.input(|i| i.key_pressed(egui::Key::Escape));
         let clicked_outside = !plus_resp.clicked()
             && !save_resp.clicked()
             && child.input(|i| i.pointer.any_pressed())
             && !child.rect_contains_pointer(row_rect);
         if (enter || save_resp.clicked()) && !name.trim().is_empty() {
-            add_profile = Some(name.trim().to_owned());
+            action.add_profile = Some(name.trim().to_owned());
             state.new_profile_name = None;
         } else if esc || clicked_outside {
             state.new_profile_name = None;
@@ -178,34 +157,13 @@ pub(super) fn draw_sidebar(
                 StrokeKind::Inside,
             );
 
-            let save_rect = Rect::from_center_size(
+            let (save_rect, save_resp) = draw_check_button(
+                &mut child,
                 Pos2::new(row_rect.right() - 20.0, row_rect.center().y),
-                Vec2::splat(26.0),
+                26.0,
+                ("save_profile_btn", idx),
+                2.0,
             );
-            let save_resp = child
-                .interact(
-                    save_rect,
-                    child.scope_id().with(("save_profile_btn", idx)),
-                    Sense::click(),
-                )
-                .on_hover_text("Save");
-            let save_bg = if save_resp.hovered() {
-                child.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                theme::ACCENT_HOVER
-            } else {
-                theme::ACCENT_PRIMARY
-            };
-            let sp = child.painter();
-            sp.rect_filled(save_rect, CornerRadius::same(6), save_bg);
-            let c = save_rect.center();
-            sp.add(egui::Shape::line(
-                vec![
-                    Pos2::new(c.x - 5.0, c.y + 0.5),
-                    Pos2::new(c.x - 1.5, c.y + 4.0),
-                    Pos2::new(c.x + 5.5, c.y - 3.5),
-                ],
-                Stroke::new(2.0, theme::ACCENT_BTN_TEXT),
-            ));
 
             let input_rect = Rect::from_min_max(
                 Pos2::new(row_rect.left() + 10.0, row_rect.top() + 5.0),
@@ -234,7 +192,7 @@ pub(super) fn draw_sidebar(
                     || (resp.lost_focus() && child.input(|i| i.key_pressed(egui::Key::Enter)));
                 let esc = child.input(|i| i.key_pressed(egui::Key::Escape));
                 if (enter || save_resp.clicked()) && !draft.trim().is_empty() {
-                    rename_profile = Some((orig.clone(), draft.trim().to_owned()));
+                    action.rename_profile = Some((orig.clone(), draft.trim().to_owned()));
                     close_edit = true;
                 } else if esc {
                     close_edit = true;
@@ -406,7 +364,7 @@ pub(super) fn draw_sidebar(
                     &mut state.holding_delete,
                 )
             {
-                delete_profile = Some(profile_name.clone());
+                action.delete_profile = Some(profile_name.clone());
             }
         }
         child.add_space(4.0);
@@ -421,7 +379,7 @@ pub(super) fn draw_sidebar(
         if let Some(pos) = next.iter().position(|p| *p == target) {
             next.insert(if above { pos } else { pos + 1 }, src);
             if next != state.profiles {
-                reorder_profiles = Some(next);
+                action.reorder_profiles = Some(next);
             }
         }
     }
@@ -471,10 +429,36 @@ pub(super) fn draw_sidebar(
         s_fg,
     );
 
-    (
-        add_profile,
-        rename_profile,
-        delete_profile,
-        reorder_profiles,
-    )
+    action
+}
+
+fn draw_check_button(
+    ui: &mut egui::Ui,
+    center: Pos2,
+    size: f32,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    stroke_width: f32,
+) -> (Rect, egui::Response) {
+    let rect = Rect::from_center_size(center, Vec2::splat(size));
+    let resp = ui
+        .interact(rect, ui.scope_id().with(id), Sense::click())
+        .on_hover_text("Save");
+    let bg = if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        theme::ACCENT_HOVER
+    } else {
+        theme::ACCENT_PRIMARY
+    };
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(6), bg);
+    let c = rect.center();
+    p.add(egui::Shape::line(
+        vec![
+            Pos2::new(c.x - 4.75, c.y + 0.5),
+            Pos2::new(c.x - 1.5, c.y + 3.75),
+            Pos2::new(c.x + 5.25, c.y - 3.25),
+        ],
+        Stroke::new(stroke_width, theme::ACCENT_BTN_TEXT),
+    ));
+    (rect, resp)
 }

@@ -129,32 +129,44 @@ pub(super) fn draw_settings(
     (change_pw, move_db)
 }
 
-fn draw_db_location_modal(
+struct ModalChrome {
+    x0: f32,
+    y: f32,
+    field_w: f32,
+    dismiss: bool,
+}
+
+fn check_modal_auto_close(ui: &egui::Ui, success: &mut Option<(String, Option<f64>)>) -> bool {
+    let Some((_, started)) = success.as_mut() else {
+        return false;
+    };
+    let now = ui.input(|i| i.time);
+    let start = *started.get_or_insert(now);
+    if now - start >= 1.5 {
+        return true;
+    }
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(100));
+    false
+}
+
+fn draw_modal_chrome(
     ui: &mut egui::Ui,
     rect: Rect,
-    modal_slot: &mut Option<DbLocationModal>,
-) -> Option<String> {
-    let modal = modal_slot.as_mut()?;
-    let now = ui.input(|i| i.time);
-
-    if let Some((_, started)) = modal.success.as_mut() {
-        let start = *started.get_or_insert(now);
-        if now - start >= 1.5 {
-            *modal_slot = None;
-            return None;
-        }
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(100));
-    }
-
-    let has_banner = modal.error.is_some() || modal.success.is_some();
+    prefix: &str,
+    title: &str,
+    base_h: f32,
+    error: Option<&str>,
+    success: Option<&str>,
+) -> ModalChrome {
+    let has_banner = error.is_some() || success.is_some();
     let modal_w = 380.0_f32.min(rect.width() - 48.0).max(260.0);
-    let modal_h = if has_banner { 260.0 } else { 222.0 };
+    let modal_h = if has_banner { base_h + 38.0 } else { base_h };
     let modal_rect = Rect::from_center_size(rect.center(), Vec2::new(modal_w, modal_h));
 
     let backdrop_resp = ui.interact(
         rect,
-        ui.scope_id().with("db_modal_backdrop"),
+        ui.scope_id().with((prefix, "backdrop")),
         Sense::click(),
     );
     let p = ui.painter();
@@ -175,7 +187,11 @@ fn draw_db_location_modal(
         Pos2::new(modal_rect.right() - 28.0, modal_rect.top() + 28.0),
         Vec2::splat(26.0),
     );
-    let close_resp = ui.interact(close_rect, ui.scope_id().with("db_modal_close"), Sense::click());
+    let close_resp = ui.interact(
+        close_rect,
+        ui.scope_id().with((prefix, "close")),
+        Sense::click(),
+    );
     let close_col = if close_resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         theme::TEXT_MAIN
@@ -185,17 +201,23 @@ fn draw_db_location_modal(
     let cc = close_rect.center();
     let p = ui.painter();
     p.line_segment(
-        [Pos2::new(cc.x - 5.0, cc.y - 5.0), Pos2::new(cc.x + 5.0, cc.y + 5.0)],
+        [
+            Pos2::new(cc.x - 5.0, cc.y - 5.0),
+            Pos2::new(cc.x + 5.0, cc.y + 5.0),
+        ],
         Stroke::new(1.6, close_col),
     );
     p.line_segment(
-        [Pos2::new(cc.x + 5.0, cc.y - 5.0), Pos2::new(cc.x - 5.0, cc.y + 5.0)],
+        [
+            Pos2::new(cc.x + 5.0, cc.y - 5.0),
+            Pos2::new(cc.x - 5.0, cc.y + 5.0),
+        ],
         Stroke::new(1.6, close_col),
     );
     p.text(
         Pos2::new(modal_rect.left() + 24.0, modal_rect.top() + 28.0),
         Align2::LEFT_CENTER,
-        "Move Database",
+        title,
         theme::bold_font(16.0),
         theme::TEXT_MAIN,
     );
@@ -204,40 +226,94 @@ fn draw_db_location_modal(
     let field_w = modal_w - 48.0;
     let mut y = modal_rect.top() + 58.0;
 
-    if let Some(msg) = modal.error.as_deref() {
+    if let Some((msg, bg, fg)) = error
+        .map(|m| {
+            (
+                m,
+                Color32::from_rgba_unmultiplied(239, 68, 68, 28),
+                theme::TEXT_ERROR,
+            )
+        })
+        .or_else(|| {
+            success.map(|m| {
+                (
+                    m,
+                    Color32::from_rgba_unmultiplied(16, 185, 129, 32),
+                    Color32::from_rgb(0x10, 0xb9, 0x81),
+                )
+            })
+        })
+    {
         let banner = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(field_w, 28.0));
-        p.rect_filled(
-            banner,
-            CornerRadius::same(6),
-            Color32::from_rgba_unmultiplied(239, 68, 68, 28),
-        );
+        p.rect_filled(banner, CornerRadius::same(6), bg);
         p.text(
             Pos2::new(banner.left() + 10.0, banner.center().y - 1.0),
             Align2::LEFT_CENTER,
             msg,
             FontId::proportional(12.5),
-            theme::TEXT_ERROR,
-        );
-        y += 38.0;
-    } else if let Some((msg, _)) = modal.success.as_ref() {
-        let banner = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(field_w, 28.0));
-        p.rect_filled(
-            banner,
-            CornerRadius::same(6),
-            Color32::from_rgba_unmultiplied(16, 185, 129, 32),
-        );
-        p.text(
-            Pos2::new(banner.left() + 10.0, banner.center().y - 1.0),
-            Align2::LEFT_CENTER,
-            msg,
-            FontId::proportional(12.5),
-            Color32::from_rgb(0x10, 0xb9, 0x81),
+            fg,
         );
         y += 38.0;
     }
 
+    let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let clicked_outside = backdrop_resp.clicked()
+        && !modal_rect.contains(
+            ui.input(|i| i.pointer.hover_pos())
+                .unwrap_or(modal_rect.center()),
+        );
+    ModalChrome {
+        x0,
+        y,
+        field_w,
+        dismiss: close_resp.clicked() || esc || clicked_outside,
+    }
+}
+
+fn draw_modal_submit_button(ui: &mut egui::Ui, rect: Rect, id: &str, label: &str) -> bool {
+    let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+    let bg = if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        theme::ACCENT_HOVER
+    } else {
+        theme::ACCENT_PRIMARY
+    };
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(8), bg);
     p.text(
-        Pos2::new(x0, y + 8.0),
+        Pos2::new(rect.center().x, rect.center().y - 1.0),
+        Align2::CENTER_CENTER,
+        label,
+        theme::bold_font(13.5),
+        theme::ACCENT_BTN_TEXT,
+    );
+    resp.clicked()
+}
+
+fn draw_db_location_modal(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    modal_slot: &mut Option<DbLocationModal>,
+) -> Option<String> {
+    let modal = modal_slot.as_mut()?;
+    if check_modal_auto_close(ui, &mut modal.success) {
+        *modal_slot = None;
+        return None;
+    }
+
+    let chrome = draw_modal_chrome(
+        ui,
+        rect,
+        "db_modal",
+        "Move Database",
+        222.0,
+        modal.error.as_deref(),
+        modal.success.as_ref().map(|(msg, _)| msg.as_str()),
+    );
+    let mut y = chrome.y;
+
+    ui.painter().text(
+        Pos2::new(chrome.x0, y + 8.0),
         Align2::LEFT_CENTER,
         "New Directory Path",
         FontId::proportional(12.5),
@@ -247,7 +323,7 @@ fn draw_db_location_modal(
 
     let enter = draw_inline_input(
         ui,
-        Rect::from_min_size(Pos2::new(x0, y), Vec2::new(field_w, 36.0)),
+        Rect::from_min_size(Pos2::new(chrome.x0, y), Vec2::new(chrome.field_w, 36.0)),
         "db_modal_path",
         r"e.g. D:\SecureData\Keybox",
         &mut modal.new_path,
@@ -256,7 +332,7 @@ fn draw_db_location_modal(
     y += 46.0;
 
     ui.painter().text(
-        Pos2::new(x0, y + 6.0),
+        Pos2::new(chrome.x0, y + 6.0),
         Align2::LEFT_CENTER,
         "The keybox.db file will be moved to this folder.",
         FontId::proportional(12.0),
@@ -264,36 +340,19 @@ fn draw_db_location_modal(
     );
     y += 28.0;
 
-    let save_rect = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(field_w, 38.0));
-    let save_resp = ui.interact(save_rect, ui.scope_id().with("db_modal_save"), Sense::click());
-    let save_bg = if save_resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        theme::ACCENT_HOVER
-    } else {
-        theme::ACCENT_PRIMARY
-    };
-    let sp = ui.painter();
-    sp.rect_filled(save_rect, CornerRadius::same(8), save_bg);
-    sp.text(
-        Pos2::new(save_rect.center().x, save_rect.center().y - 1.0),
-        Align2::CENTER_CENTER,
+    let clicked = draw_modal_submit_button(
+        ui,
+        Rect::from_min_size(Pos2::new(chrome.x0, y), Vec2::new(chrome.field_w, 38.0)),
+        "db_modal_save",
         "Move Database",
-        theme::bold_font(13.5),
-        theme::ACCENT_BTN_TEXT,
     );
 
-    let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
-    let clicked_outside = backdrop_resp.clicked()
-        && !modal_rect.contains(
-            ui.input(|i| i.pointer.hover_pos())
-                .unwrap_or(modal_rect.center()),
-        );
-    if close_resp.clicked() || esc || clicked_outside {
+    if chrome.dismiss {
         *modal_slot = None;
         return None;
     }
 
-    if (save_resp.clicked() || enter) && modal.success.is_none() {
+    if (clicked || enter) && modal.success.is_none() {
         let trimmed = modal.new_path.trim();
         if trimmed.is_empty() {
             modal.error = Some("Please enter a directory path.".to_owned());
@@ -311,106 +370,21 @@ fn draw_password_modal(
     modal_slot: &mut Option<PasswordModal>,
 ) -> Option<(String, String)> {
     let modal = modal_slot.as_mut()?;
-    let now = ui.input(|i| i.time);
-
-    if let Some((_, started)) = modal.success.as_mut() {
-        let start = *started.get_or_insert(now);
-        if now - start >= 1.5 {
-            *modal_slot = None;
-            return None;
-        }
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_millis(100));
+    if check_modal_auto_close(ui, &mut modal.success) {
+        *modal_slot = None;
+        return None;
     }
 
-    let modal_w = 380.0_f32.min(rect.width() - 48.0).max(260.0);
-    let has_banner = modal.error.is_some() || modal.success.is_some();
-    let modal_h = if has_banner { 374.0 } else { 336.0 };
-    let modal_rect = Rect::from_center_size(rect.center(), Vec2::new(modal_w, modal_h));
-
-    let backdrop_resp = ui.interact(
+    let chrome = draw_modal_chrome(
+        ui,
         rect,
-        ui.scope_id().with("pw_modal_backdrop"),
-        Sense::click(),
-    );
-    let p = ui.painter();
-    p.rect_filled(
-        rect,
-        CornerRadius::ZERO,
-        Color32::from_rgba_unmultiplied(5, 6, 9, 175),
-    );
-    p.rect_filled(modal_rect, CornerRadius::same(14), theme::BG_SURFACE);
-    p.rect_stroke(
-        modal_rect,
-        CornerRadius::same(14),
-        Stroke::new(1.0, theme::BORDER_STRONG),
-        StrokeKind::Inside,
-    );
-
-    let close_rect = Rect::from_center_size(
-        Pos2::new(modal_rect.right() - 28.0, modal_rect.top() + 28.0),
-        Vec2::splat(26.0),
-    );
-    let close_resp = ui.interact(close_rect, ui.scope_id().with("pw_modal_close"), Sense::click());
-    let close_col = if close_resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        theme::TEXT_MAIN
-    } else {
-        theme::TEXT_MUTED
-    };
-    let cc = close_rect.center();
-    let p = ui.painter();
-    p.line_segment(
-        [Pos2::new(cc.x - 5.0, cc.y - 5.0), Pos2::new(cc.x + 5.0, cc.y + 5.0)],
-        Stroke::new(1.6, close_col),
-    );
-    p.line_segment(
-        [Pos2::new(cc.x + 5.0, cc.y - 5.0), Pos2::new(cc.x - 5.0, cc.y + 5.0)],
-        Stroke::new(1.6, close_col),
-    );
-    p.text(
-        Pos2::new(modal_rect.left() + 24.0, modal_rect.top() + 28.0),
-        Align2::LEFT_CENTER,
+        "pw_modal",
         "Update Master Password",
-        theme::bold_font(16.0),
-        theme::TEXT_MAIN,
+        336.0,
+        modal.error.as_deref(),
+        modal.success.as_ref().map(|(msg, _)| msg.as_str()),
     );
-
-    let x0 = modal_rect.left() + 24.0;
-    let field_w = modal_w - 48.0;
-    let mut y = modal_rect.top() + 58.0;
-
-    if let Some(msg) = modal.error.as_deref() {
-        let banner = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(field_w, 28.0));
-        p.rect_filled(
-            banner,
-            CornerRadius::same(6),
-            Color32::from_rgba_unmultiplied(239, 68, 68, 28),
-        );
-        p.text(
-            Pos2::new(banner.left() + 10.0, banner.center().y - 1.0),
-            Align2::LEFT_CENTER,
-            msg,
-            FontId::proportional(12.5),
-            theme::TEXT_ERROR,
-        );
-        y += 38.0;
-    } else if let Some((msg, _)) = modal.success.as_ref() {
-        let banner = Rect::from_min_size(Pos2::new(x0, y), Vec2::new(field_w, 28.0));
-        p.rect_filled(
-            banner,
-            CornerRadius::same(6),
-            Color32::from_rgba_unmultiplied(16, 185, 129, 32),
-        );
-        p.text(
-            Pos2::new(banner.left() + 10.0, banner.center().y - 1.0),
-            Align2::LEFT_CENTER,
-            msg,
-            FontId::proportional(12.5),
-            Color32::from_rgb(0x10, 0xb9, 0x81),
-        );
-        y += 38.0;
-    }
+    let mut y = chrome.y;
 
     let mut enter = false;
     let fields = [
@@ -420,7 +394,7 @@ fn draw_password_modal(
     ];
     for (idx, (label, hint, id)) in fields.into_iter().enumerate() {
         ui.painter().text(
-            Pos2::new(x0, y + 8.0),
+            Pos2::new(chrome.x0, y + 8.0),
             Align2::LEFT_CENTER,
             label,
             FontId::proportional(12.5),
@@ -434,7 +408,7 @@ fn draw_password_modal(
         };
         enter |= draw_inline_input(
             ui,
-            Rect::from_min_size(Pos2::new(x0, y), Vec2::new(field_w, 36.0)),
+            Rect::from_min_size(Pos2::new(chrome.x0, y), Vec2::new(chrome.field_w, 36.0)),
             id,
             hint,
             value,
@@ -443,34 +417,22 @@ fn draw_password_modal(
         y += 48.0;
     }
 
-    let save_rect = Rect::from_min_size(Pos2::new(x0, y + 6.0), Vec2::new(field_w, 38.0));
-    let save_resp = ui.interact(save_rect, ui.scope_id().with("pw_modal_save"), Sense::click());
-    let save_bg = if save_resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        theme::ACCENT_HOVER
-    } else {
-        theme::ACCENT_PRIMARY
-    };
-    let sp = ui.painter();
-    sp.rect_filled(save_rect, CornerRadius::same(8), save_bg);
-    sp.text(
-        Pos2::new(save_rect.center().x, save_rect.center().y - 1.0),
-        Align2::CENTER_CENTER,
+    let clicked = draw_modal_submit_button(
+        ui,
+        Rect::from_min_size(
+            Pos2::new(chrome.x0, y + 6.0),
+            Vec2::new(chrome.field_w, 38.0),
+        ),
+        "pw_modal_save",
         "Save Password",
-        theme::bold_font(13.5),
-        theme::ACCENT_BTN_TEXT,
     );
 
-    let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
-    let clicked_outside = backdrop_resp.clicked() && !modal_rect.contains(
-        ui.input(|i| i.pointer.hover_pos()).unwrap_or(modal_rect.center()),
-    );
-    if close_resp.clicked() || esc || clicked_outside {
+    if chrome.dismiss {
         *modal_slot = None;
         return None;
     }
 
-    if (save_resp.clicked() || enter) && modal.success.is_none() {
+    if (clicked || enter) && modal.success.is_none() {
         if modal.old_password.is_empty()
             || modal.new_password.is_empty()
             || modal.confirm_password.is_empty()

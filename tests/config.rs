@@ -1,4 +1,4 @@
-use keybox_rs::core::storage::{self, AppConfig, Database, DEFAULT_AUTO_LOCK};
+use keybox_rs::core::storage::{self, AppConfig, DEFAULT_AUTO_LOCK, Database};
 use std::fs;
 use std::path::PathBuf;
 
@@ -46,7 +46,10 @@ fn config_roundtrips_all_settings() {
 #[test]
 fn config_path_points_to_os_config_dir() {
     let path = storage::config_path();
-    assert_eq!(path.file_name().and_then(|n| n.to_str()), Some("config.json"));
+    assert_eq!(
+        path.file_name().and_then(|n| n.to_str()),
+        Some("config.json")
+    );
     assert!(path.to_string_lossy().contains("keybox"));
 }
 

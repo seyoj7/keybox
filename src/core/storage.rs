@@ -31,12 +31,9 @@ impl Default for AppConfig {
 
 pub fn app_data_dir() -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
-    let base = std::env::var_os("APPDATA")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("USERPROFILE")
-                .map(|p| PathBuf::from(p).join("AppData").join("Roaming"))
-        });
+    let base = std::env::var_os("APPDATA").map(PathBuf::from).or_else(|| {
+        std::env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("AppData").join("Roaming"))
+    });
 
     #[cfg(target_os = "macos")]
     let base = std::env::var_os("HOME")
@@ -351,9 +348,7 @@ impl Database {
             .map_err(DbError::from)?;
         match f() {
             Ok(value) => {
-                self.conn
-                    .execute_batch("COMMIT;")
-                    .map_err(DbError::from)?;
+                self.conn.execute_batch("COMMIT;").map_err(DbError::from)?;
                 Ok(value)
             }
             Err(err) => {

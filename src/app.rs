@@ -291,10 +291,10 @@ impl App {
                 Err(err) => self.vault.set_error(err.to_string()),
             }
         }
-        if let Some(id) = action.start_edit_entry {
-            if let Ok(entry) = v.get_entry(id) {
-                self.vault.begin_edit_entry(entry);
-            }
+        if let Some(id) = action.start_edit_entry
+            && let Ok(entry) = v.get_entry(id)
+        {
+            self.vault.begin_edit_entry(entry);
         }
         if let Some(phrase) = action.add_phrase {
             if has_duplicate_phrase(&v, &phrase, None) {
@@ -323,10 +323,10 @@ impl App {
                 }
             }
         }
-        if let Some(id) = action.start_edit_phrase {
-            if let Ok(phrase) = v.get_seed_phrase(id) {
-                self.vault.begin_edit_phrase(phrase);
-            }
+        if let Some(id) = action.start_edit_phrase
+            && let Ok(phrase) = v.get_seed_phrase(id)
+        {
+            self.vault.begin_edit_phrase(phrase);
         }
         if let Some(id) = action.delete_entry {
             if let Err(err) = v.delete_entry(id) {
@@ -425,10 +425,11 @@ impl App {
         self.db = None;
 
         if let Err(err) = storage::copy_and_verify_db(&old_path, &target) {
-            let _ = std::fs::remove_file(&target);
-            self.db = Database::open(&old_path).ok();
-            self.vault
-                .set_db_modal_error(format!("Failed to copy database: {err}"));
+            self.restore_old_db(
+                &old_path,
+                &target,
+                format!("Failed to copy database: {err}"),
+            );
             return;
         }
 
@@ -436,10 +437,7 @@ impl App {
         let mut next_config = self.config.clone();
         next_config.db_path = target_str.clone();
         if let Err(err) = storage::save_config(&next_config) {
-            let _ = std::fs::remove_file(&target);
-            self.db = Database::open(&old_path).ok();
-            self.vault
-                .set_db_modal_error(format!("Failed to save config: {err}"));
+            self.restore_old_db(&old_path, &target, format!("Failed to save config: {err}"));
             return;
         }
 
@@ -464,13 +462,20 @@ impl App {
                 self.refresh_vault_lists();
             }
             Err(err) => {
-                let _ = std::fs::remove_file(&target);
                 let _ = storage::save_config(&self.config);
-                self.db = Database::open(&old_path).ok();
-                self.vault
-                    .set_db_modal_error(format!("Failed to reopen database: {err}"));
+                self.restore_old_db(
+                    &old_path,
+                    &target,
+                    format!("Failed to reopen database: {err}"),
+                );
             }
         }
+    }
+
+    fn restore_old_db(&mut self, old_path: &Path, target: &Path, message: String) {
+        let _ = std::fs::remove_file(target);
+        self.db = Database::open(old_path).ok();
+        self.vault.set_db_modal_error(message);
     }
 
     fn clear_clipboard_if_owned(&mut self) {
