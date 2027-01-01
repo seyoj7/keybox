@@ -2,3 +2,5 @@
 AGENTS.md
 keybox.db
 ui.json
+/dist
+installer.iss

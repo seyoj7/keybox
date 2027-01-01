@@ -9,6 +9,19 @@ const WINDOW_MIN: [f32; 2] = [900.0, 600.0];
 const WINDOW_MAX: [f32; 2] = [1920.0, 1080.0];
 const WINDOW_DEFAULT: [f32; 2] = [1080.0, 720.0];
 
+fn load_window_icon() -> egui::IconData {
+    let bytes = include_bytes!("../assets/logo.png");
+    let img = image::load_from_memory(bytes)
+        .expect("assets/logo.png must be a valid PNG")
+        .into_rgba8();
+    let (width, height) = img.dimensions();
+    egui::IconData {
+        rgba: img.into_raw(),
+        width,
+        height,
+    }
+}
+
 fn main() -> eframe::Result {
     let config = core::storage::load_config();
     let saved = core::storage::load_ui_state();
@@ -30,6 +43,7 @@ fn main() -> eframe::Result {
 
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Keybox")
+        .with_icon(load_window_icon())
         .with_inner_size(window_size)
         .with_min_inner_size(WINDOW_MIN)
         .with_max_inner_size(WINDOW_MAX)
