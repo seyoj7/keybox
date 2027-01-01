@@ -6,6 +6,11 @@ use eframe::egui::{
 use crate::components::button;
 use crate::theme;
 
+pub struct LoginAction {
+    pub submit: bool,
+    pub locate_db: bool,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     ui: &mut egui::Ui,
@@ -16,7 +21,7 @@ pub fn draw(
     show_password: &mut bool,
     show_confirm_password: &mut bool,
     error: &mut Option<String>,
-) -> bool {
+) -> LoginAction {
     let base_content_h = 720.0 - theme::NAVBAR_HEIGHT - theme::FOOTER_HEIGHT;
     let s = (available_h / base_content_h).clamp(0.85, 1.0);
     let form_w = (theme::FORM_MAX_WIDTH * s)
@@ -33,7 +38,7 @@ pub fn draw(
         + confirm_h
         + error_h
         + if is_setup_mode {
-            0.0
+            (16.0 + 20.0 + 8.0 + 24.0) * s
         } else {
             (28.0 + 18.0 + 24.0 + 70.0) * s
         };
@@ -120,15 +125,49 @@ pub fn draw(
         "Unlock Vault"
     };
     let unlock_clicked = button::primary_button(ui, form_w, button_label, s).clicked();
+    let mut locate_db = false;
 
-    if !is_setup_mode {
+    if is_setup_mode {
+        ui.add_space(16.0 * s);
+        ui.label(
+            egui::RichText::new("Already have a Keybox vault?")
+                .font(FontId::proportional(13.0 * s))
+                .color(theme::palette().text_muted),
+        );
+        ui.add_space(6.0 * s);
+        let text = "Locate existing database";
+        let galley = ui.painter().layout_no_wrap(
+            text.to_owned(),
+            theme::bold_font(13.0 * s),
+            theme::palette().accent_primary,
+        );
+        let (btn_rect, resp) =
+            ui.allocate_exact_size(galley.size() + Vec2::new(16.0 * s, 8.0 * s), Sense::click());
+        let color = if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            theme::palette().accent_hover
+        } else {
+            theme::palette().accent_primary
+        };
+        ui.painter().text(
+            btn_rect.center(),
+            Align2::CENTER_CENTER,
+            text,
+            theme::bold_font(13.0 * s),
+            color,
+        );
+        locate_db = resp.clicked();
+    } else {
         ui.add_space(28.0 * s);
         draw_divider(ui, form_w, s);
         ui.add_space(24.0 * s);
         draw_windows_hello_card(ui, form_w, s);
     }
 
-    unlock_clicked || submitted_enter
+    LoginAction {
+        submit: unlock_clicked || submitted_enter,
+        locate_db,
+    }
 }
 
 fn draw_password_field(

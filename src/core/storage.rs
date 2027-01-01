@@ -307,6 +307,27 @@ impl Database {
         Ok(())
     }
 
+    pub fn validate_existing_db(path: &Path) -> Result<(), DbError> {
+        if !path.is_file() {
+            return Err(DbError::Corrupt("selected database file does not exist"));
+        }
+        let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let check: String = conn
+            .query_row("PRAGMA quick_check", [], |row| row.get(0))
+            .map_err(|_| DbError::Corrupt("failed integrity check"))?;
+        if check != "ok" {
+            return Err(DbError::Corrupt("failed integrity check"));
+        }
+        let mut stmt = conn.prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('metadata', 'passwords')",
+        )?;
+        let count = stmt.query_map([], |row| row.get::<_, String>(0))?.count();
+        if count < 2 {
+            return Err(DbError::Corrupt("not a Keybox vault database"));
+        }
+        Ok(())
+    }
+
     pub fn checkpoint(&self) -> Result<(), DbError> {
         let busy: i64 = self
             .conn

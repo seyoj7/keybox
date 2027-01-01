@@ -43,13 +43,20 @@ impl App {
         config_result: Result<AppConfig, storage::DbError>,
     ) -> Self {
         let (config, db, is_setup_mode, init_error) = match config_result {
-            Ok(config) => match Database::open(&config.db_path) {
-                Ok(db) => match model::is_vault_initialized(&db) {
-                    Ok(initialized) => (config, Some(db), !initialized, None),
-                    Err(err) => (config, None, false, Some(err.to_string())),
-                },
-                Err(err) => (config, None, false, Some(err.to_string())),
-            },
+            Ok(config) => {
+                let db_path = Path::new(&config.db_path);
+                if !db_path.exists() {
+                    (config, None, true, None)
+                } else {
+                    match Database::open(db_path) {
+                        Ok(db) => match model::is_vault_initialized(&db) {
+                            Ok(initialized) => (config, Some(db), !initialized, None),
+                            Err(err) => (config, None, false, Some(err.to_string())),
+                        },
+                        Err(err) => (config, None, false, Some(err.to_string())),
+                    }
+                }
+            }
             Err(err) => (
                 AppConfig::default(),
                 None,
@@ -89,11 +96,6 @@ impl App {
             self.error = Some("Please enter your master password.".to_owned());
             return;
         }
-        let Some(db) = self.db.as_ref() else {
-            self.error = Some("Database is not available.".to_owned());
-            return;
-        };
-
         let result = if self.is_setup_mode {
             if self.password.chars().count() < model::MIN_MASTER_PASSWORD_LEN {
                 self.error = Some(model::VaultError::WeakPassword.to_string());
@@ -103,8 +105,25 @@ impl App {
                 self.error = Some("Passwords do not match.".to_owned());
                 return;
             }
+            if self.db.is_none() {
+                match Database::open(&self.config.db_path) {
+                    Ok(db) => self.db = Some(db),
+                    Err(err) => {
+                        self.error = Some(err.to_string());
+                        return;
+                    }
+                }
+            }
+            let Some(db) = self.db.as_ref() else {
+                self.error = Some("Database is not available.".to_owned());
+                return;
+            };
             model::setup_vault(db, &self.password)
         } else {
+            let Some(db) = self.db.as_ref() else {
+                self.error = Some("Database is not available.".to_owned());
+                return;
+            };
             model::unlock_vault(db, &self.password)
         };
 
@@ -398,6 +417,48 @@ impl App {
         }
     }
 
+    fn locate_database(&mut self) {
+        let Some(selected) = rfd::FileDialog::new()
+            .set_title("Locate existing Keybox database")
+            .add_filter("Keybox Database", &["db"])
+            .pick_file()
+        else {
+            return;
+        };
+        if let Err(err) = Database::validate_existing_db(&selected) {
+            self.error = Some(format!("Unable to use selected database: {err}"));
+            return;
+        }
+        let new_db = match Database::open(&selected) {
+            Ok(db) => db,
+            Err(err) => {
+                self.error = Some(format!("Failed to open database: {err}"));
+                return;
+            }
+        };
+        let initialized = match model::is_vault_initialized(&new_db) {
+            Ok(init) => init,
+            Err(err) => {
+                self.error = Some(format!("Failed to read database status: {err}"));
+                return;
+            }
+        };
+        let selected_str = selected.to_string_lossy().into_owned();
+        let mut next_config = self.config.clone();
+        next_config.db_path = selected_str.clone();
+        if let Err(err) = storage::save_config(&next_config) {
+            self.error = Some(format!("Failed to save config: {err}"));
+            return;
+        }
+        self.db = Some(new_db);
+        self.config = next_config;
+        self.vault.set_vault_path(selected_str);
+        self.is_setup_mode = !initialized;
+        self.password.zeroize();
+        self.confirm_password.zeroize();
+        self.error = None;
+    }
+
     fn relocate_database(&mut self, input: &str) {
         let old_path = Path::new(&self.config.db_path).to_path_buf();
         let target = storage::resolve_target_db_path(input);
@@ -611,17 +672,22 @@ impl eframe::App for App {
                     ui.vertical_centered(|ui| {
                         if let Some(err) = self.init_error.as_deref() {
                             draw_init_error(ui, content_rect.height(), err);
-                        } else if login::draw(
-                            ui,
-                            content_rect.height(),
-                            self.is_setup_mode,
-                            &mut self.password,
-                            &mut self.confirm_password,
-                            &mut self.show_password,
-                            &mut self.show_confirm_password,
-                            &mut self.error,
-                        ) {
-                            self.try_unlock();
+                        } else {
+                            let action = login::draw(
+                                ui,
+                                content_rect.height(),
+                                self.is_setup_mode,
+                                &mut self.password,
+                                &mut self.confirm_password,
+                                &mut self.show_password,
+                                &mut self.show_confirm_password,
+                                &mut self.error,
+                            );
+                            if action.locate_db {
+                                self.locate_database();
+                            } else if action.submit {
+                                self.try_unlock();
+                            }
                         }
                     });
                 });
