@@ -8,6 +8,6 @@ pub fn draw(ui: &egui::Ui, rect: Rect) {
         Align2::CENTER_CENTER,
         "Your data never leaves this device.",
         FontId::proportional(13.0),
-        theme::TEXT_FOOTER,
+        theme::palette().text_footer,
     );
 }

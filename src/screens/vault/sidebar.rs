@@ -26,13 +26,13 @@ pub(super) fn draw_sidebar(
 ) -> SidebarAction {
     let mut action = SidebarAction::default();
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::ZERO, theme::BG_SIDEBAR);
+    p.rect_filled(rect, CornerRadius::ZERO, theme::palette().bg_sidebar);
     p.line_segment(
         [
             Pos2::new(rect.right(), rect.top()),
             Pos2::new(rect.right(), rect.bottom()),
         ],
-        Stroke::new(1.0, theme::BORDER_SUBTLE),
+        Stroke::new(1.0, theme::palette().border_subtle),
     );
 
     let brand_rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), theme::NAVBAR_HEIGHT));
@@ -52,7 +52,7 @@ pub(super) fn draw_sidebar(
         Align2::LEFT_CENTER,
         "PROFILES",
         theme::bold_font(11.5),
-        theme::TEXT_MUTED,
+        theme::palette().text_muted,
     );
     let plus_rect = Rect::from_center_size(
         Pos2::new(hdr_rect.right() - 10.0, hdr_rect.center().y),
@@ -65,9 +65,9 @@ pub(super) fn draw_sidebar(
     );
     let plus_col = if plus_resp.hovered() {
         child.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        theme::TEXT_MAIN
+        theme::palette().text_main
     } else {
-        theme::TEXT_MUTED
+        theme::palette().text_muted
     };
     paint_plus(child.painter(), plus_rect.center(), 10.0, plus_col);
     if plus_resp.clicked() {
@@ -80,11 +80,11 @@ pub(super) fn draw_sidebar(
             child.allocate_exact_size(Vec2::new(nav_rect.width(), 34.0), Sense::hover());
         child
             .painter()
-            .rect_filled(row_rect, CornerRadius::same(8), theme::BG_INPUT);
+            .rect_filled(row_rect, CornerRadius::same(8), theme::palette().bg_input);
         child.painter().rect_stroke(
             row_rect,
             CornerRadius::same(8),
-            Stroke::new(1.0, theme::BORDER_FOCUS),
+            Stroke::new(1.0, theme::palette().border_focus),
             StrokeKind::Inside,
         );
         let (save_rect, save_resp) = draw_check_button(
@@ -114,11 +114,11 @@ pub(super) fn draw_sidebar(
                 .frame(egui::Frame::NONE)
                 .align(egui::Align2::LEFT_CENTER)
                 .font(FontId::proportional(13.0))
-                .text_color(theme::TEXT_MAIN)
+                .text_color(theme::palette().text_main)
                 .hint_text(
                     egui::RichText::new("Profile name")
                         .font(FontId::proportional(13.0))
-                        .color(theme::TEXT_DIM),
+                        .color(theme::palette().text_dim),
                 ),
         );
         let enter =
@@ -147,13 +147,15 @@ pub(super) fn draw_sidebar(
         if is_editing_this {
             let (row_rect, _) =
                 child.allocate_exact_size(Vec2::new(nav_rect.width(), 40.0), Sense::hover());
-            child
-                .painter()
-                .rect_filled(row_rect, CornerRadius::same(8), theme::BG_ACTIVE);
+            child.painter().rect_filled(
+                row_rect,
+                CornerRadius::same(8),
+                theme::palette().bg_active,
+            );
             child.painter().rect_stroke(
                 row_rect,
                 CornerRadius::same(8),
-                Stroke::new(1.0, theme::BORDER_FOCUS),
+                Stroke::new(1.0, theme::palette().border_focus),
                 StrokeKind::Inside,
             );
 
@@ -186,7 +188,7 @@ pub(super) fn draw_sidebar(
                         .frame(egui::Frame::NONE)
                         .align(egui::Align2::LEFT_CENTER)
                         .font(FontId::proportional(13.5))
-                        .text_color(theme::TEXT_MAIN),
+                        .text_color(theme::palette().text_main),
                 );
                 let enter = enter_before
                     || (resp.lost_focus() && child.input(|i| i.key_pressed(egui::Key::Enter)));
@@ -245,9 +247,9 @@ pub(super) fn draw_sidebar(
 
         let active = !state.settings_open && state.selected_profile == *profile_name;
         let bg = if active {
-            theme::BG_ACTIVE
+            theme::palette().bg_active
         } else if resp.hovered() {
-            theme::BORDER_SUBTLE
+            theme::palette().border_subtle
         } else {
             Color32::TRANSPARENT
         };
@@ -264,7 +266,7 @@ pub(super) fn draw_sidebar(
             cp.rect_stroke(
                 row_rect,
                 CornerRadius::same(8),
-                Stroke::new(1.0, theme::BORDER_FOCUS),
+                Stroke::new(1.0, theme::palette().border_focus),
                 StrokeKind::Inside,
             );
         }
@@ -274,7 +276,7 @@ pub(super) fn draw_sidebar(
                     Pos2::new(row_rect.left(), y),
                     Pos2::new(row_rect.right(), y),
                 ],
-                Stroke::new(2.0, theme::ACCENT_PRIMARY),
+                Stroke::new(2.0, theme::palette().accent_primary),
             );
         }
         let icon_rect = Rect::from_center_size(
@@ -294,12 +296,12 @@ pub(super) fn draw_sidebar(
             Align2::CENTER_CENTER,
             initial,
             theme::bold_font(13.5),
-            theme::TEXT_MAIN,
+            theme::palette().text_main,
         );
         let fg = if active || resp.hovered() {
-            theme::TEXT_MAIN
+            theme::palette().text_main
         } else {
-            theme::TEXT_MUTED
+            theme::palette().text_muted
         };
         cp.text(
             Pos2::new(icon_rect.right() + 12.0, row_rect.center().y - 1.5),
@@ -346,9 +348,9 @@ pub(super) fn draw_sidebar(
                 .on_hover_text("Rename profile");
             let edit_col = if edit_resp.hovered() {
                 child.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                theme::TEXT_MAIN
+                theme::palette().text_main
             } else {
-                theme::TEXT_MUTED
+                theme::palette().text_muted
             };
             paint_pencil_icon(child.painter(), edit_rect.center(), edit_col);
             if edit_resp.clicked() {
@@ -403,16 +405,16 @@ pub(super) fn draw_sidebar(
         state.settings_open = true;
     }
     let s_bg = if state.settings_open {
-        theme::BG_ACTIVE
+        theme::palette().bg_active
     } else if s_resp.hovered() {
-        theme::BORDER_SUBTLE
+        theme::palette().border_subtle
     } else {
         Color32::TRANSPARENT
     };
     let s_fg = if state.settings_open || s_resp.hovered() {
-        theme::TEXT_MAIN
+        theme::palette().text_main
     } else {
-        theme::TEXT_MUTED
+        theme::palette().text_muted
     };
     let p = ui.painter();
     p.rect_filled(settings_rect, CornerRadius::same(8), s_bg);
@@ -445,9 +447,9 @@ fn draw_check_button(
         .on_hover_text("Save");
     let bg = if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        theme::ACCENT_HOVER
+        theme::palette().accent_hover
     } else {
-        theme::ACCENT_PRIMARY
+        theme::palette().accent_primary
     };
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(6), bg);
@@ -458,7 +460,7 @@ fn draw_check_button(
             Pos2::new(c.x - 1.5, c.y + 3.75),
             Pos2::new(c.x + 5.25, c.y - 3.25),
         ],
-        Stroke::new(stroke_width, theme::ACCENT_BTN_TEXT),
+        Stroke::new(stroke_width, theme::palette().accent_btn_text),
     ));
     (rect, resp)
 }

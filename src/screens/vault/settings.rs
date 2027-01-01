@@ -18,7 +18,7 @@ pub(super) fn draw_settings(
         Align2::LEFT_CENTER,
         "Settings",
         theme::bold_font(20.0),
-        theme::TEXT_MAIN,
+        theme::palette().text_main,
     );
 
     let content_rect = Rect::from_min_max(
@@ -30,19 +30,23 @@ pub(super) fn draw_settings(
     c_ui.label(
         egui::RichText::new("Manage your app preferences.")
             .font(FontId::proportional(14.0))
-            .color(theme::TEXT_MUTED),
+            .color(theme::palette().text_muted),
     );
     c_ui.add_space(24.0);
 
     let card_w = content_rect.width();
     let row_h = 76.0;
-    let card_rect = Rect::from_min_size(c_ui.cursor().min, Vec2::new(card_w, row_h * 3.0));
+    let card_rect = Rect::from_min_size(c_ui.cursor().min, Vec2::new(card_w, row_h * 4.0));
     let cp = c_ui.painter();
-    cp.rect_filled(card_rect, CornerRadius::same(12), theme::BG_SURFACE);
+    cp.rect_filled(
+        card_rect,
+        CornerRadius::same(12),
+        theme::palette().bg_surface,
+    );
     cp.rect_stroke(
         card_rect,
         CornerRadius::same(12),
-        Stroke::new(1.0, theme::BORDER_SUBTLE),
+        Stroke::new(1.0, theme::palette().border_subtle),
         StrokeKind::Inside,
     );
 
@@ -55,6 +59,7 @@ pub(super) fn draw_settings(
         ("Auto-lock", "Lock after a period of inactivity."),
         ("Master Password", "Change your vault's master password."),
         ("Database Location", db_desc),
+        ("Theme", "Choose your preferred appearance."),
     ];
     for (i, (title, desc)) in rows.iter().enumerate() {
         let row_rect = Rect::from_min_size(
@@ -67,7 +72,7 @@ pub(super) fn draw_settings(
                     Pos2::new(row_rect.left(), row_rect.bottom()),
                     Pos2::new(row_rect.right(), row_rect.bottom()),
                 ],
-                Stroke::new(1.0, theme::BORDER_SUBTLE),
+                Stroke::new(1.0, theme::palette().border_subtle),
             );
         }
         let tx = row_rect.left() + 24.0;
@@ -76,14 +81,14 @@ pub(super) fn draw_settings(
             Align2::LEFT_CENTER,
             *title,
             theme::bold_font(15.0),
-            theme::TEXT_MAIN,
+            theme::palette().text_main,
         );
         cp.text(
             Pos2::new(tx, row_rect.center().y + 11.0),
             Align2::LEFT_CENTER,
             *desc,
             FontId::proportional(13.0),
-            theme::TEXT_MUTED,
+            theme::palette().text_muted,
         );
     }
 
@@ -123,6 +128,15 @@ pub(super) fn draw_settings(
         });
         state.open_dropdown = None;
     }
+
+    draw_settings_dropdown(
+        &mut c_ui,
+        Pos2::new(card_rect.right() - 24.0, card_rect.top() + row_h * 3.5),
+        "theme_select",
+        &mut state.theme,
+        &["Dark", "Light", "System"],
+        &mut state.open_dropdown,
+    );
 
     let change_pw = draw_password_modal(ui, rect, &mut state.password_modal);
     let move_db = draw_db_location_modal(ui, rect, &mut state.db_location_modal);
@@ -170,16 +184,16 @@ fn draw_modal_chrome(
         Sense::click(),
     );
     let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::ZERO, theme::palette().modal_backdrop);
     p.rect_filled(
-        rect,
-        CornerRadius::ZERO,
-        Color32::from_rgba_unmultiplied(5, 6, 9, 175),
+        modal_rect,
+        CornerRadius::same(14),
+        theme::palette().bg_surface,
     );
-    p.rect_filled(modal_rect, CornerRadius::same(14), theme::BG_SURFACE);
     p.rect_stroke(
         modal_rect,
         CornerRadius::same(14),
-        Stroke::new(1.0, theme::BORDER_STRONG),
+        Stroke::new(1.0, theme::palette().border_strong),
         StrokeKind::Inside,
     );
 
@@ -194,9 +208,9 @@ fn draw_modal_chrome(
     );
     let close_col = if close_resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        theme::TEXT_MAIN
+        theme::palette().text_main
     } else {
-        theme::TEXT_MUTED
+        theme::palette().text_muted
     };
     let cc = close_rect.center();
     let p = ui.painter();
@@ -219,7 +233,7 @@ fn draw_modal_chrome(
         Align2::LEFT_CENTER,
         title,
         theme::bold_font(16.0),
-        theme::TEXT_MAIN,
+        theme::palette().text_main,
     );
 
     let x0 = modal_rect.left() + 24.0;
@@ -274,9 +288,9 @@ fn draw_modal_submit_button(ui: &mut egui::Ui, rect: Rect, id: &str, label: &str
     let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click());
     let bg = if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        theme::ACCENT_HOVER
+        theme::palette().accent_hover
     } else {
-        theme::ACCENT_PRIMARY
+        theme::palette().accent_primary
     };
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(8), bg);
@@ -285,7 +299,7 @@ fn draw_modal_submit_button(ui: &mut egui::Ui, rect: Rect, id: &str, label: &str
         Align2::CENTER_CENTER,
         label,
         theme::bold_font(13.5),
-        theme::ACCENT_BTN_TEXT,
+        theme::palette().accent_btn_text,
     );
     resp.clicked()
 }
@@ -317,7 +331,7 @@ fn draw_db_location_modal(
         Align2::LEFT_CENTER,
         "New Directory Path",
         FontId::proportional(12.5),
-        theme::TEXT_MUTED,
+        theme::palette().text_muted,
     );
     y += 22.0;
 
@@ -336,7 +350,7 @@ fn draw_db_location_modal(
         Align2::LEFT_CENTER,
         "The keybox.db file will be moved to this folder.",
         FontId::proportional(12.0),
-        theme::TEXT_MUTED,
+        theme::palette().text_muted,
     );
     y += 28.0;
 
@@ -398,7 +412,7 @@ fn draw_password_modal(
             Align2::LEFT_CENTER,
             label,
             FontId::proportional(12.5),
-            theme::TEXT_MUTED,
+            theme::palette().text_muted,
         );
         y += 22.0;
         let value = match idx {
@@ -464,7 +478,7 @@ fn draw_action_button(
     let galley = ui.painter().layout_no_wrap(
         label.to_owned(),
         FontId::proportional(13.0),
-        theme::TEXT_MAIN,
+        theme::palette().text_main,
     );
     let size = Vec2::new(galley.size().x + 32.0, 34.0);
     let rect = Rect::from_min_size(
@@ -474,9 +488,12 @@ fn draw_action_button(
     let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click());
     let (bg, border) = if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        (theme::BORDER_SUBTLE, theme::BORDER_FOCUS)
+        (
+            theme::palette().border_subtle,
+            theme::palette().border_focus,
+        )
     } else {
-        (Color32::TRANSPARENT, theme::BORDER_STRONG)
+        (Color32::TRANSPARENT, theme::palette().border_strong)
     };
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(8), bg);
@@ -489,10 +506,10 @@ fn draw_action_button(
     p.galley(
         Pos2::new(
             rect.center().x - galley.size().x * 0.5,
-            rect.center().y - galley.size().y * 0.5,
+            rect.center().y - galley.size().y * 0.5 - 1.0,
         ),
         galley,
-        theme::TEXT_MAIN,
+        theme::palette().text_main,
     );
     (rect, resp.clicked())
 }
@@ -519,9 +536,9 @@ fn draw_settings_dropdown(
 
     let border = if is_open || resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        theme::BORDER_FOCUS
+        theme::palette().border_focus
     } else {
-        theme::BORDER_STRONG
+        theme::palette().border_strong
     };
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(8), Color32::TRANSPARENT);
@@ -536,7 +553,7 @@ fn draw_settings_dropdown(
         Align2::LEFT_CENTER,
         *selected,
         FontId::proportional(13.0),
-        theme::TEXT_MAIN,
+        theme::palette().text_main,
     );
     let ax = rect.right() - 16.0;
     let ay = rect.center().y;
@@ -546,7 +563,7 @@ fn draw_settings_dropdown(
             Pos2::new(ax + 4.0, ay - 2.0),
             Pos2::new(ax, ay + 2.5),
         ],
-        theme::TEXT_MUTED,
+        theme::palette().text_muted,
         Stroke::NONE,
     ));
 
@@ -559,8 +576,8 @@ fn draw_settings_dropdown(
         .fixed_pos(Pos2::new(rect.left(), rect.bottom() + 4.0))
         .show(ui.ctx(), |ui| {
             egui::Frame::NONE
-                .fill(theme::BG_SURFACE)
-                .stroke(Stroke::new(1.0, theme::BORDER_STRONG))
+                .fill(theme::palette().bg_surface)
+                .stroke(Stroke::new(1.0, theme::palette().border_strong))
                 .corner_radius(CornerRadius::same(8))
                 .inner_margin(egui::Margin::same(4))
                 .show(ui, |ui| {
@@ -574,13 +591,13 @@ fn draw_settings_dropdown(
                             ui.painter().rect_filled(
                                 opt_rect,
                                 CornerRadius::same(6),
-                                theme::BG_ACTIVE,
+                                theme::palette().bg_active,
                             );
                         } else if is_selected {
                             ui.painter().rect_filled(
                                 opt_rect,
                                 CornerRadius::same(6),
-                                theme::BORDER_SUBTLE,
+                                theme::palette().border_subtle,
                             );
                         }
                         ui.painter().text(
@@ -588,7 +605,7 @@ fn draw_settings_dropdown(
                             Align2::LEFT_CENTER,
                             opt,
                             FontId::proportional(13.0),
-                            theme::TEXT_MAIN,
+                            theme::palette().text_main,
                         );
                         if opt_resp.clicked() {
                             *selected = opt;

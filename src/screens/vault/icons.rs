@@ -55,23 +55,23 @@ pub(super) fn draw_add_button(ui: &mut egui::Ui, rect: Rect, id: &str, label: &s
     let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click());
     let bg = if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        theme::ACCENT_HOVER
+        theme::palette().accent_hover
     } else {
-        theme::ACCENT_PRIMARY
+        theme::palette().accent_primary
     };
     let p = ui.painter();
     p.rect_filled(rect, CornerRadius::same(8), bg);
     let galley = p.layout_no_wrap(
         label.to_owned(),
         theme::bold_font(13.0),
-        theme::ACCENT_BTN_TEXT,
+        theme::palette().accent_btn_text,
     );
     let start_x = rect.center().x - (galley.size().x + 16.0) * 0.5;
     paint_plus(
         p,
         Pos2::new(start_x + 5.0, rect.center().y),
         9.0,
-        theme::ACCENT_BTN_TEXT,
+        theme::palette().accent_btn_text,
     );
     p.galley(
         Pos2::new(
@@ -79,7 +79,7 @@ pub(super) fn draw_add_button(ui: &mut egui::Ui, rect: Rect, id: &str, label: &s
             rect.center().y - galley.size().y * 0.5 - 1.0,
         ),
         galley,
-        theme::ACCENT_BTN_TEXT,
+        theme::palette().accent_btn_text,
     );
     resp.clicked()
 }

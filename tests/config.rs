@@ -34,6 +34,7 @@ fn config_roundtrips_all_settings() {
     let original = AppConfig {
         auto_lock: "15 minutes".to_owned(),
         db_path: r"D:\Vaults\keybox.db".to_owned(),
+        theme: "Light".to_owned(),
     };
 
     storage::save_config_to(&path, &original).expect("save config");

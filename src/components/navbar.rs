@@ -8,20 +8,35 @@ use crate::theme;
 
 const LOGO_SIZE: f32 = 25.0;
 
-pub fn load_logo(ctx: &egui::Context) -> TextureHandle {
+fn load_logo_texture(ctx: &egui::Context, name: &str, invert: bool) -> TextureHandle {
     let bytes = include_bytes!("../../assets/logo.png");
     let target_px = (LOGO_SIZE * ctx.pixels_per_point().max(2.0)).round() as u32;
-    let image = image::load_from_memory(bytes)
+    let mut image = image::load_from_memory(bytes)
         .expect("assets/logo.png must be a valid PNG")
         .resize_exact(target_px, target_px, image::imageops::FilterType::Lanczos3)
         .to_rgba8();
+    if invert {
+        for px in image.chunks_exact_mut(4) {
+            px[0] = 255 - px[0];
+            px[1] = 255 - px[1];
+            px[2] = 255 - px[2];
+        }
+    }
     let size = [image.width() as usize, image.height() as usize];
     let color_image = ColorImage::from_rgba_unmultiplied(size, image.as_raw());
     let options = TextureOptions {
         mipmap_mode: Some(TextureFilter::Linear),
         ..TextureOptions::LINEAR
     };
-    ctx.load_texture("keybox_logo", color_image, options)
+    ctx.load_texture(name, color_image, options)
+}
+
+pub fn load_logo(ctx: &egui::Context) -> TextureHandle {
+    load_logo_texture(ctx, "keybox_logo", false)
+}
+
+pub fn load_logo_light(ctx: &egui::Context) -> TextureHandle {
+    load_logo_texture(ctx, "keybox_logo_light", true)
 }
 
 pub fn draw_brand(ui: &egui::Ui, rect: Rect, logo: &TextureHandle) {
@@ -34,19 +49,19 @@ pub fn draw_brand(ui: &egui::Ui, rect: Rect, logo: &TextureHandle) {
         logo.id(),
         logo_rect,
         Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-        theme::TEXT_MAIN,
+        egui::Color32::WHITE,
     );
 
     let brand_pos = Pos2::new(logo_rect.right() + 10.0, rect.center().y - 1.5);
     let galley = p.layout_no_wrap(
         "Keybox".to_owned(),
         theme::bold_font(17.0),
-        theme::TEXT_MAIN,
+        theme::palette().text_main,
     );
     p.galley(
         Pos2::new(brand_pos.x, brand_pos.y - galley.size().y * 0.5),
         galley,
-        theme::TEXT_MAIN,
+        theme::palette().text_main,
     );
 }
 

@@ -15,6 +15,7 @@ const CLIPBOARD_CLEAR_SECS: f64 = 30.0;
 
 pub struct App {
     logo: egui::TextureHandle,
+    logo_light: egui::TextureHandle,
     password: String,
     confirm_password: String,
     show_password: bool,
@@ -59,6 +60,7 @@ impl App {
 
         Self {
             logo: navbar::load_logo(ctx),
+            logo_light: navbar::load_logo_light(ctx),
             password: String::new(),
             confirm_password: String::new(),
             show_password: false,
@@ -72,6 +74,7 @@ impl App {
             vault: vault::VaultState::default()
                 .with_sidebar_width(sidebar_width)
                 .with_auto_lock(Some(&config.auto_lock))
+                .with_theme(Some(&config.theme))
                 .with_vault_path(config.db_path.clone()),
             config,
             window_size,
@@ -505,8 +508,9 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        theme::apply(ui.ctx(), self.vault.theme());
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(theme::GRAD_OUTER))
+            .frame(egui::Frame::NONE.fill(theme::palette().grad_outer))
             .show(ui, |ui| {
                 let full_rect = ui.max_rect();
 
@@ -559,9 +563,17 @@ impl eframe::App for App {
                     }
 
                     let prev_auto_lock = self.vault.auto_lock();
-                    let action = vault::draw(ui, full_rect, &self.logo, &mut self.vault);
-                    if self.vault.auto_lock() != prev_auto_lock {
+                    let prev_theme = self.vault.theme();
+                    let logo = if theme::is_light() {
+                        &self.logo_light
+                    } else {
+                        &self.logo
+                    };
+                    let action = vault::draw(ui, full_rect, logo, &mut self.vault);
+                    if self.vault.auto_lock() != prev_auto_lock || self.vault.theme() != prev_theme
+                    {
                         self.config.auto_lock = self.vault.auto_lock().to_owned();
+                        self.config.theme = self.vault.theme().to_owned();
                         let _ = storage::save_config(&self.config);
                     }
                     self.handle_vault_action(ui.ctx(), action);
@@ -575,7 +587,12 @@ impl eframe::App for App {
                     full_rect.min,
                     Vec2::new(full_rect.width(), theme::NAVBAR_HEIGHT),
                 );
-                navbar::draw(ui, navbar_rect, false, &self.logo);
+                let logo = if theme::is_light() {
+                    &self.logo_light
+                } else {
+                    &self.logo
+                };
+                navbar::draw(ui, navbar_rect, false, logo);
 
                 handle_window_resize(ui, full_rect);
 
@@ -632,7 +649,7 @@ fn draw_init_error(ui: &mut egui::Ui, available_h: f32, err: &str) {
     ui.label(
         egui::RichText::new("Unable to open vault")
             .font(theme::bold_font(28.0))
-            .color(theme::TEXT_MAIN),
+            .color(theme::palette().text_main),
     );
     ui.add_space(12.0);
     ui.label(
@@ -644,7 +661,7 @@ fn draw_init_error(ui: &mut egui::Ui, available_h: f32, err: &str) {
     ui.label(
         egui::RichText::new("Fix or restore the database file and restart Keybox.")
             .font(egui::FontId::proportional(13.0))
-            .color(theme::TEXT_MUTED),
+            .color(theme::palette().text_muted),
     );
 }
 

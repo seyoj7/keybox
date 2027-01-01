@@ -13,9 +13,9 @@ pub fn primary_button(ui: &mut egui::Ui, width: f32, label: &str, scale: f32) ->
     }
 
     let bg = if resp.hovered() {
-        theme::ACCENT_HOVER
+        theme::palette().accent_hover
     } else {
-        theme::ACCENT_PRIMARY
+        theme::palette().accent_primary
     };
     let draw_rect = if resp.is_pointer_button_down_on() {
         rect.shrink(1.0)
@@ -28,14 +28,14 @@ pub fn primary_button(ui: &mut egui::Ui, width: f32, label: &str, scale: f32) ->
     p.rect_stroke(
         draw_rect,
         CornerRadius::same(radius),
-        Stroke::new(1.0, theme::PRIMARY_BTN_BORDER),
+        Stroke::new(1.0, theme::palette().primary_btn_border),
         StrokeKind::Inside,
     );
 
     let galley = p.layout_no_wrap(
         label.to_owned(),
         theme::bold_font(15.0 * scale),
-        theme::ACCENT_BTN_TEXT,
+        theme::palette().accent_btn_text,
     );
     let arrow_w = 16.0 * scale;
     let gap = 8.0 * scale;
@@ -46,13 +46,13 @@ pub fn primary_button(ui: &mut egui::Ui, width: f32, label: &str, scale: f32) ->
     p.galley(
         Pos2::new(start_x, cy - galley.size().y * 0.5),
         galley,
-        theme::ACCENT_BTN_TEXT,
+        theme::palette().accent_btn_text,
     );
     paint_arrow_right(
         p,
         Pos2::new(start_x + total_w - arrow_w * 0.5, cy),
         arrow_w,
-        theme::ACCENT_BTN_TEXT,
+        theme::palette().accent_btn_text,
     );
 
     resp
@@ -63,12 +63,12 @@ pub fn lock_button(ui: &mut egui::Ui, rect: Rect, label: &str) -> Response {
     let bg = if resp.hovered() {
         theme::LOCK_BTN_BG_HOVER
     } else {
-        theme::LOCK_BTN_BG
+        theme::palette().lock_btn_bg
     };
     let fg = if resp.hovered() {
         theme::LOCK_BTN_TEXT_HOVER
     } else {
-        theme::TEXT_MUTED
+        theme::palette().text_muted
     };
 
     let p = ui.painter();
@@ -76,7 +76,7 @@ pub fn lock_button(ui: &mut egui::Ui, rect: Rect, label: &str) -> Response {
     p.rect_stroke(
         rect,
         CornerRadius::same(theme::RADIUS_LOCK_BTN),
-        Stroke::new(1.0, theme::BORDER_MEDIUM),
+        Stroke::new(1.0, theme::palette().border_medium),
         StrokeKind::Inside,
     );
     p.text(
@@ -106,15 +106,15 @@ pub fn window_control_button(
         let bg = if is_close {
             theme::CLOSE_HOVER
         } else {
-            theme::BORDER_MEDIUM
+            theme::palette().border_medium
         };
         p.rect_filled(rect, CornerRadius::same(theme::RADIUS_WINDOW_BTN), bg);
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     let fg = if resp.hovered() {
-        theme::TEXT_MAIN
+        theme::palette().text_main
     } else {
-        theme::TEXT_MUTED
+        theme::palette().text_muted
     };
     draw_icon(p, rect, fg);
     resp

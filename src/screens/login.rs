@@ -45,13 +45,13 @@ pub fn draw(
     ui.label(
         egui::RichText::new("Keep your passwords")
             .font(theme::bold_font(40.0 * s))
-            .color(theme::TEXT_MAIN),
+            .color(theme::palette().text_main),
     );
     ui.add_space(2.0 * s);
     ui.label(
         egui::RichText::new("Encrypted.")
             .font(theme::bold_font(40.0 * s))
-            .color(theme::ACCENT_PRIMARY),
+            .color(theme::palette().accent_primary),
     );
 
     ui.add_space(12.0 * s);
@@ -63,7 +63,7 @@ pub fn draw(
     ui.label(
         egui::RichText::new(subtitle)
             .font(FontId::proportional(15.0 * s))
-            .color(theme::TEXT_MUTED),
+            .color(theme::palette().text_muted),
     );
 
     ui.add_space(36.0 * s);
@@ -147,13 +147,13 @@ fn draw_password_field(
     let input_id = ui.scope_id().with(id);
     let focused = ui.ctx().memory(|m| m.has_focus(input_id));
     let border_color = if focused {
-        theme::BORDER_FOCUS
+        theme::palette().border_focus
     } else {
-        theme::BORDER_STRONG
+        theme::palette().border_strong
     };
 
     ui.painter()
-        .rect_filled(rect, CornerRadius::same(radius), theme::BG_INPUT);
+        .rect_filled(rect, CornerRadius::same(radius), theme::palette().bg_input);
     ui.painter().rect_stroke(
         rect,
         CornerRadius::same(radius),
@@ -165,7 +165,7 @@ fn draw_password_field(
         Pos2::new(rect.left() + 26.0 * s, rect.center().y),
         Vec2::splat(19.0 * s),
     );
-    paint_lock_icon(ui.painter(), lock_rect, theme::TEXT_MUTED);
+    paint_lock_icon(ui.painter(), lock_rect, theme::palette().text_muted);
 
     let eye_rect = Rect::from_center_size(
         Pos2::new(rect.right() - 26.0 * s, rect.center().y),
@@ -179,9 +179,9 @@ fn draw_password_field(
         *show_password = !*show_password;
     }
     let eye_color = if eye_resp.hovered() {
-        theme::TEXT_MAIN
+        theme::palette().text_main
     } else {
-        theme::TEXT_MUTED
+        theme::palette().text_muted
     };
     paint_eye_icon(
         ui.painter(),
@@ -207,11 +207,11 @@ fn draw_password_field(
         .desired_width(text_rect.width())
         .align(egui::Align2::LEFT_CENTER)
         .font(FontId::proportional(15.0 * s))
-        .text_color(theme::TEXT_MAIN)
+        .text_color(theme::palette().text_main)
         .hint_text(
             egui::RichText::new(hint)
                 .font(FontId::proportional(15.0 * s))
-                .color(theme::TEXT_MUTED),
+                .color(theme::palette().text_muted),
         );
     let resp = child.add_sized(text_rect.size(), edit);
     let changed = resp.changed();
@@ -230,21 +230,21 @@ fn draw_divider(ui: &mut egui::Ui, width: f32, s: f32) {
             Pos2::new(rect.left(), cy),
             Pos2::new(rect.center().x - text_gap, cy),
         ],
-        Stroke::new(1.0, theme::BORDER_MEDIUM),
+        Stroke::new(1.0, theme::palette().border_medium),
     );
     p.line_segment(
         [
             Pos2::new(rect.center().x + text_gap, cy),
             Pos2::new(rect.right(), cy),
         ],
-        Stroke::new(1.0, theme::BORDER_MEDIUM),
+        Stroke::new(1.0, theme::palette().border_medium),
     );
     p.text(
         rect.center(),
         Align2::CENTER_CENTER,
         "or",
         FontId::proportional(13.0 * s),
-        theme::TEXT_DIM,
+        theme::palette().text_dim,
     );
 }
 
@@ -256,16 +256,16 @@ fn draw_windows_hello_card(ui: &mut egui::Ui, width: f32, s: f32) {
     let radius = (theme::RADIUS_CARD as f32 * s).round() as u8;
     let p = ui.painter();
 
-    p.rect_filled(rect, CornerRadius::same(radius), theme::BG_HELLO);
+    p.rect_filled(rect, CornerRadius::same(radius), theme::palette().bg_hello);
     p.rect_stroke(
         rect,
         CornerRadius::same(radius),
-        Stroke::new(1.0, theme::BORDER_HELLO),
+        Stroke::new(1.0, theme::palette().border_hello),
         StrokeKind::Inside,
     );
 
     let fp_center = Pos2::new(rect.left() + 38.0 * s, rect.center().y);
-    paint_fingerprint_icon(p, fp_center, s, theme::ACCENT_PRIMARY_DIM);
+    paint_fingerprint_icon(p, fp_center, s, theme::palette().accent_primary_dim);
 
     let text_x = rect.left() + 74.0 * s;
     p.text(
@@ -273,14 +273,14 @@ fn draw_windows_hello_card(ui: &mut egui::Ui, width: f32, s: f32) {
         Align2::LEFT_CENTER,
         "Use Windows Hello",
         theme::bold_font(15.0 * s),
-        theme::TEXT_MAIN_DIM,
+        theme::palette().text_main_dim,
     );
     p.text(
         Pos2::new(text_x, rect.center().y + 11.0 * s),
         Align2::LEFT_CENTER,
         "Unavailable for now",
         FontId::proportional(13.0 * s),
-        theme::TEXT_MUTED_DIM,
+        theme::palette().text_muted_dim,
     );
 }
 

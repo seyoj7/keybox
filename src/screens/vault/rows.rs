@@ -99,14 +99,18 @@ pub(super) fn draw_item_row(
     }
 
     let border = if is_dragging_self {
-        theme::BORDER_FOCUS
+        theme::palette().border_focus
     } else if resp.hovered() {
-        theme::BORDER_MEDIUM
+        theme::palette().border_medium
     } else {
-        theme::BORDER_SUBTLE
+        theme::palette().border_subtle
     };
     let rp = ui.painter();
-    rp.rect_filled(row_rect, CornerRadius::same(12), theme::BG_SURFACE);
+    rp.rect_filled(
+        row_rect,
+        CornerRadius::same(12),
+        theme::palette().bg_surface,
+    );
     rp.rect_stroke(
         row_rect,
         CornerRadius::same(12),
@@ -119,7 +123,7 @@ pub(super) fn draw_item_row(
                 Pos2::new(row_rect.left(), y),
                 Pos2::new(row_rect.right(), y),
             ],
-            Stroke::new(2.0, theme::ACCENT_PRIMARY),
+            Stroke::new(2.0, theme::palette().accent_primary),
         );
     }
 
@@ -127,7 +131,11 @@ pub(super) fn draw_item_row(
         Pos2::new(row_rect.left() + 34.0, row_rect.center().y),
         Vec2::splat(32.0),
     );
-    rp.rect_filled(icon_rect, CornerRadius::same(8), theme::BORDER_SUBTLE);
+    rp.rect_filled(
+        icon_rect,
+        CornerRadius::same(8),
+        theme::palette().border_subtle,
+    );
     let initial = title
         .chars()
         .next()
@@ -139,7 +147,7 @@ pub(super) fn draw_item_row(
         Align2::CENTER_CENTER,
         initial,
         theme::bold_font(14.0),
-        theme::TEXT_MAIN,
+        theme::palette().text_main,
     );
 
     let cy = row_rect.center().y;
@@ -166,7 +174,7 @@ pub(super) fn draw_item_row(
         title_w,
         &display_title,
         theme::bold_font(15.0),
-        theme::TEXT_MAIN,
+        theme::palette().text_main,
         false,
     );
     let mut copy_secret = false;
@@ -184,9 +192,9 @@ pub(super) fn draw_item_row(
             .on_hover_text("Click to copy username");
         let user_col = if user_resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            theme::TEXT_MAIN
+            theme::palette().text_main
         } else {
-            theme::TEXT_MUTED
+            theme::palette().text_muted
         };
         if user_resp.clicked() {
             ui.ctx().copy_text(subtitle.to_owned());
@@ -206,9 +214,9 @@ pub(super) fn draw_item_row(
         }
         let secret_col = if secret_resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            theme::TEXT_MAIN
+            theme::palette().text_main
         } else {
-            theme::TEXT_MUTED
+            theme::palette().text_muted
         };
 
         let rp = ui.painter();
@@ -263,9 +271,9 @@ pub(super) fn draw_item_row(
         }
         let phrase_col = if phrase_resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            theme::TEXT_MAIN
+            theme::palette().text_main
         } else {
-            theme::TEXT_MUTED
+            theme::palette().text_muted
         };
         paint_clipped_text(
             ui.painter(),
@@ -281,9 +289,9 @@ pub(super) fn draw_item_row(
     let eye_resp = ui.interact(eye_rect, ui.scope_id().with((id, "eye")), Sense::click());
     let eye_col = if eye_resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        theme::TEXT_MAIN
+        theme::palette().text_main
     } else {
-        theme::TEXT_MUTED
+        theme::palette().text_muted
     };
     paint_eye_icon(
         ui.painter(),
@@ -297,9 +305,9 @@ pub(super) fn draw_item_row(
         .on_hover_text("Edit");
     let edit_col = if edit_resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        theme::TEXT_MAIN
+        theme::palette().text_main
     } else {
-        theme::TEXT_MUTED
+        theme::palette().text_muted
     };
     paint_pencil_icon(ui.painter(), edit_rect.center(), edit_col);
 
@@ -381,7 +389,7 @@ pub(super) fn draw_hold_delete_button(
     let icon_col = if holding || resp.hovered() {
         theme::TEXT_ERROR
     } else {
-        theme::TEXT_MUTED
+        theme::palette().text_muted
     };
     let icon_scale = if holding { 0.9 } else { 1.0 };
     paint_trash_icon(p, c, icon_scale, icon_col);

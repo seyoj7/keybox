@@ -99,6 +99,7 @@ pub struct VaultState {
     pub(super) settings_open: bool,
     pub(super) open_dropdown: Option<&'static str>,
     pub(super) auto_lock: &'static str,
+    pub(super) theme: &'static str,
     sidebar_width: f32,
     pub(super) vault_path: String,
     pub(super) password_modal: Option<PasswordModal>,
@@ -129,6 +130,7 @@ impl Default for VaultState {
             settings_open: false,
             open_dropdown: None,
             auto_lock: "5 minutes",
+            theme: "System",
             sidebar_width: theme::SIDEBAR_WIDTH,
             vault_path: String::new(),
             password_modal: None,
@@ -171,6 +173,20 @@ impl VaultState {
 
     pub fn auto_lock(&self) -> &'static str {
         self.auto_lock
+    }
+
+    pub fn with_theme(mut self, value: Option<&str>) -> Self {
+        self.theme = match value {
+            Some("Dark") => "Dark",
+            Some("Light") => "Light",
+            Some("System") => "System",
+            _ => "System",
+        };
+        self
+    }
+
+    pub fn theme(&self) -> &'static str {
+        self.theme
     }
 
     pub fn with_vault_path(mut self, path: String) -> Self {
@@ -452,7 +468,7 @@ pub fn draw(
                 Pos2::new(sidebar_rect.right(), sidebar_rect.top()),
                 Pos2::new(sidebar_rect.right(), sidebar_rect.bottom()),
             ],
-            Stroke::new(2.0, theme::BORDER_FOCUS),
+            Stroke::new(2.0, theme::palette().border_focus),
         );
     }
     if handle_resp.dragged() {
@@ -486,7 +502,7 @@ fn draw_error_toast(ui: &egui::Ui, area: Rect, error: &mut Option<(String, Optio
         Pos2::new(area.right() - size.x - 24.0, area.bottom() - size.y - 24.0),
         size,
     );
-    p.rect_filled(rect, CornerRadius::same(10), theme::BG_SURFACE);
+    p.rect_filled(rect, CornerRadius::same(10), theme::palette().bg_surface);
     p.rect_stroke(
         rect,
         CornerRadius::same(10),
@@ -498,7 +514,7 @@ fn draw_error_toast(ui: &egui::Ui, area: Rect, error: &mut Option<(String, Optio
 
 fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultAction {
     ui.painter()
-        .rect_filled(rect, CornerRadius::ZERO, theme::BG_CONTENT);
+        .rect_filled(rect, CornerRadius::ZERO, theme::palette().bg_content);
 
     let header_rect = Rect::from_min_size(rect.min, Vec2::new(rect.width(), theme::NAVBAR_HEIGHT));
     navbar::draw_drag_region(ui, header_rect, "vault_header_drag");
@@ -541,21 +557,25 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
     );
     if search_rect.width() > 80.0 {
         let sp = ui.painter();
-        sp.rect_filled(search_rect, CornerRadius::same(8), theme::BG_SURFACE);
+        sp.rect_filled(
+            search_rect,
+            CornerRadius::same(8),
+            theme::palette().bg_surface,
+        );
         sp.rect_stroke(
             search_rect,
             CornerRadius::same(8),
-            Stroke::new(1.0, theme::BORDER_SUBTLE),
+            Stroke::new(1.0, theme::palette().border_subtle),
             StrokeKind::Inside,
         );
         paint_search_icon(
             sp,
             Pos2::new(search_rect.left() + 20.0, search_rect.center().y + 0.5),
-            theme::TEXT_MUTED,
+            theme::palette().text_muted,
         );
         let text_rect = Rect::from_min_max(
-            Pos2::new(search_rect.left() + 38.0, search_rect.top() - 1.0),
-            Pos2::new(search_rect.right() - 12.0, search_rect.bottom() - 1.0),
+            Pos2::new(search_rect.left() + 38.0, search_rect.top() - 2.0),
+            Pos2::new(search_rect.right() - 12.0, search_rect.bottom() - 2.0),
         );
         let mut s_child = ui.new_child(
             egui::UiBuilder::new()
@@ -566,13 +586,14 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
             text_rect.size(),
             TextEdit::singleline(&mut state.search)
                 .frame(egui::Frame::NONE)
+                .margin(egui::Margin::ZERO)
                 .align(egui::Align2::LEFT_CENTER)
                 .font(FontId::proportional(14.0))
-                .text_color(theme::TEXT_MAIN)
+                .text_color(theme::palette().text_main)
                 .hint_text(
                     egui::RichText::new(format!("Search in {}...", state.selected_profile))
                         .font(FontId::proportional(14.0))
-                        .color(theme::TEXT_DIM),
+                        .color(theme::palette().text_dim),
                 ),
         );
     }
@@ -652,7 +673,7 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
                     ui.label(
                         egui::RichText::new("No passwords yet. Click Add Pass or Add Phrase.")
                             .font(FontId::proportional(14.0))
-                            .color(theme::TEXT_MUTED),
+                            .color(theme::palette().text_muted),
                     );
                 });
                 return;
@@ -816,11 +837,11 @@ fn draw_pass_form(
 ) -> (bool, bool) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 58.0), Sense::hover());
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(12), theme::BG_SURFACE);
+    p.rect_filled(rect, CornerRadius::same(12), theme::palette().bg_surface);
     p.rect_stroke(
         rect,
         CornerRadius::same(12),
-        Stroke::new(1.0, theme::BORDER_FOCUS),
+        Stroke::new(1.0, theme::palette().border_focus),
         StrokeKind::Inside,
     );
 
@@ -864,11 +885,11 @@ fn draw_pass_form(
 fn draw_phrase_form(ui: &mut egui::Ui, width: f32, form: &mut PhraseForm) -> (bool, bool) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 58.0), Sense::hover());
     let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(12), theme::BG_SURFACE);
+    p.rect_filled(rect, CornerRadius::same(12), theme::palette().bg_surface);
     p.rect_stroke(
         rect,
         CornerRadius::same(12),
-        Stroke::new(1.0, theme::BORDER_FOCUS),
+        Stroke::new(1.0, theme::palette().border_focus),
         StrokeKind::Inside,
     );
 
@@ -914,11 +935,11 @@ pub(super) fn draw_inline_input(
     masked: bool,
 ) -> bool {
     ui.painter()
-        .rect_filled(rect, CornerRadius::same(8), theme::BG_INPUT);
+        .rect_filled(rect, CornerRadius::same(8), theme::palette().bg_input);
     ui.painter().rect_stroke(
         rect,
         CornerRadius::same(8),
-        Stroke::new(1.0, theme::BORDER_STRONG),
+        Stroke::new(1.0, theme::palette().border_strong),
         StrokeKind::Inside,
     );
     let inner = rect.shrink2(Vec2::new(10.0, 0.0));
@@ -938,11 +959,11 @@ pub(super) fn draw_inline_input(
             .frame(egui::Frame::NONE)
             .align(egui::Align2::LEFT_CENTER)
             .font(FontId::proportional(13.0))
-            .text_color(theme::TEXT_MAIN)
+            .text_color(theme::palette().text_main)
             .hint_text(
                 egui::RichText::new(hint)
                     .font(FontId::proportional(13.0))
-                    .color(theme::TEXT_DIM),
+                    .color(theme::palette().text_dim),
             ),
     );
     enter_pressed || (resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
@@ -965,9 +986,9 @@ fn draw_form_buttons(ui: &mut egui::Ui, right_center: Pos2, prefix: &str) -> (bo
     );
     let save_bg = if save_resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        theme::ACCENT_HOVER
+        theme::palette().accent_hover
     } else {
-        theme::ACCENT_PRIMARY
+        theme::palette().accent_primary
     };
     ui.painter()
         .rect_filled(save_rect, CornerRadius::same(8), save_bg);
@@ -976,7 +997,7 @@ fn draw_form_buttons(ui: &mut egui::Ui, right_center: Pos2, prefix: &str) -> (bo
         Align2::CENTER_CENTER,
         "Save",
         theme::bold_font(13.0),
-        theme::ACCENT_BTN_TEXT,
+        theme::palette().accent_btn_text,
     );
 
     let cancel_resp = ui.interact(
@@ -986,13 +1007,16 @@ fn draw_form_buttons(ui: &mut egui::Ui, right_center: Pos2, prefix: &str) -> (bo
     );
     if cancel_resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        ui.painter()
-            .rect_filled(cancel_rect, CornerRadius::same(8), theme::BORDER_SUBTLE);
+        ui.painter().rect_filled(
+            cancel_rect,
+            CornerRadius::same(8),
+            theme::palette().border_subtle,
+        );
     }
     ui.painter().rect_stroke(
         cancel_rect,
         CornerRadius::same(8),
-        Stroke::new(1.0, theme::BORDER_STRONG),
+        Stroke::new(1.0, theme::palette().border_strong),
         StrokeKind::Inside,
     );
     ui.painter().text(
@@ -1000,7 +1024,7 @@ fn draw_form_buttons(ui: &mut egui::Ui, right_center: Pos2, prefix: &str) -> (bo
         Align2::CENTER_CENTER,
         "Cancel",
         FontId::proportional(13.0),
-        theme::TEXT_MUTED,
+        theme::palette().text_muted,
     );
 
     (save_resp.clicked(), cancel_resp.clicked())

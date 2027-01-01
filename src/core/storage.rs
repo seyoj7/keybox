@@ -12,12 +12,14 @@ const CONFIG_FILE_NAME: &str = "config.json";
 
 pub const DEFAULT_DB_PATH: &str = "keybox.db";
 pub const DEFAULT_AUTO_LOCK: &str = "5 minutes";
+pub const DEFAULT_THEME: &str = "System";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppConfig {
     pub auto_lock: String,
     pub db_path: String,
+    pub theme: String,
 }
 
 impl Default for AppConfig {
@@ -25,6 +27,7 @@ impl Default for AppConfig {
         Self {
             auto_lock: DEFAULT_AUTO_LOCK.to_owned(),
             db_path: default_db_path().to_string_lossy().into_owned(),
+            theme: DEFAULT_THEME.to_owned(),
         }
     }
 }

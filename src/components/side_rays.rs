@@ -6,7 +6,7 @@ struct Uniforms {
     time: f32,
     width: f32,
     height: f32,
-    _pad: f32,
+    is_light: f32,
 };
 
 @group(0) @binding(0)
@@ -48,9 +48,9 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let res = vec2<f32>(u.width, u.height);
     let uv = pos.xy / max(res, vec2<f32>(1.0));
 
-    let grad_inner = vec3<f32>(0.0510, 0.0706, 0.1098);
-    let grad_mid   = vec3<f32>(0.0314, 0.0392, 0.0588);
-    let grad_outer = vec3<f32>(0.0196, 0.0235, 0.0353);
+    let grad_inner = mix(vec3<f32>(0.0510, 0.0706, 0.1098), vec3<f32>(0.9098, 0.9294, 0.9529), u.is_light);
+    let grad_mid   = mix(vec3<f32>(0.0314, 0.0392, 0.0588), vec3<f32>(0.8196, 0.8549, 0.8980), u.is_light);
+    let grad_outer = mix(vec3<f32>(0.0196, 0.0235, 0.0353), vec3<f32>(0.7490, 0.7882, 0.8392), u.is_light);
     let rel_uv = (uv - vec2<f32>(0.5, 0.3)) * vec2<f32>(1.0, 1.0 / 0.85);
     let g = clamp(length(rel_uv) * 1.45, 0.0, 1.0);
     var base = mix(grad_inner, grad_mid, clamp(g / 0.65, 0.0, 1.0));
@@ -85,7 +85,7 @@ fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let gray = dot(ray_rgb, vec3<f32>(0.299, 0.587, 0.114));
     ray_rgb = mix(vec3<f32>(gray), ray_rgb, saturation);
 
-    let ray_a = clamp(max(ray_rgb.r, max(ray_rgb.g, ray_rgb.b)) * opacity, 0.0, 1.0);
+    let ray_a = clamp(max(ray_rgb.r, max(ray_rgb.g, ray_rgb.b)) * opacity * (1.0 - 0.65 * u.is_light), 0.0, 1.0);
     let final_rgb = base * (1.0 - ray_a) + clamp(ray_rgb, vec3<f32>(0.0), vec3<f32>(1.0)) * ray_a;
     return vec4<f32>(final_rgb, 1.0);
 }
@@ -176,6 +176,7 @@ pub fn init(render_state: &egui_wgpu::RenderState) {
 struct SideRaysCallback {
     time: f32,
     size: [f32; 2],
+    is_light: f32,
 }
 
 impl CallbackTrait for SideRaysCallback {
@@ -192,6 +193,7 @@ impl CallbackTrait for SideRaysCallback {
             data[0..4].copy_from_slice(&self.time.to_ne_bytes());
             data[4..8].copy_from_slice(&self.size[0].to_ne_bytes());
             data[8..12].copy_from_slice(&self.size[1].to_ne_bytes());
+            data[12..16].copy_from_slice(&self.is_light.to_ne_bytes());
             queue.write_buffer(&res.uniform_buffer, 0, &data);
         }
         Vec::new()
@@ -215,9 +217,14 @@ pub fn paint(ui: &egui::Ui, rect: Rect) {
     let time = ui.input(|i| i.time) as f32;
     let ppp = ui.ctx().pixels_per_point();
     let size = [rect.width() * ppp, rect.height() * ppp];
+    let is_light = if crate::theme::is_light() { 1.0 } else { 0.0 };
     ui.painter().add(egui_wgpu::Callback::new_paint_callback(
         rect,
-        SideRaysCallback { time, size },
+        SideRaysCallback {
+            time,
+            size,
+            is_light,
+        },
     ));
     ui.ctx().request_repaint();
 }
