@@ -1847,6 +1847,7 @@ name = "keybox-rs"
 version = "1.1.0"
 dependencies = [
  "aes-gcm",
+ "arboard",
  "argon2",
  "eframe",
  "image",

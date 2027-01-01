@@ -13,6 +13,7 @@ use crate::core::model::{
     EntryData, EntrySummary, SeedPhraseData, SeedPhraseEntry, VaultEntry, VaultSeedPhrase,
 };
 use crate::theme;
+use zeroize::Zeroize;
 
 use icons::{draw_add_button, paint_search_icon};
 use rows::draw_item_row;
@@ -332,21 +333,67 @@ impl VaultState {
     }
 
     pub fn clear_sensitive(&mut self) {
+        if let Some((_, mut pw)) = self.revealed_entry.take() {
+            pw.zeroize();
+        }
+        if let Some((_, mut phrase)) = self.revealed_phrase.take() {
+            phrase.zeroize();
+        }
+        if let Some(mut form) = self.pass_form.take() {
+            form.website.zeroize();
+            form.username.zeroize();
+            form.password.zeroize();
+        }
+        if let Some(mut form) = self.phrase_form.take() {
+            form.name.zeroize();
+            form.phrase.zeroize();
+        }
+        if let Some((_, mut form)) = self.editing_entry.take() {
+            form.website.zeroize();
+            form.username.zeroize();
+            form.password.zeroize();
+        }
+        if let Some((_, mut form)) = self.editing_phrase.take() {
+            form.name.zeroize();
+            form.phrase.zeroize();
+        }
+        if let Some(mut modal) = self.password_modal.take() {
+            modal.old_password.zeroize();
+            modal.new_password.zeroize();
+            modal.confirm_password.zeroize();
+        }
         self.profiles = vec!["Default".to_owned()];
         self.selected_profile = "Default".to_owned();
         self.new_profile_name = None;
         self.editing_profile = None;
         self.entries.clear();
         self.phrases.clear();
-        self.revealed_entry = None;
-        self.revealed_phrase = None;
-        self.pass_form = None;
-        self.phrase_form = None;
+        self.search.zeroize();
+        self.open_dropdown = None;
         self.holding_delete = None;
         self.holding_drag = None;
-        self.password_modal = None;
         self.db_location_modal = None;
         self.error = None;
+    }
+
+    pub fn has_sensitive_state(&self) -> bool {
+        self.editing_entry.is_some()
+            || self.editing_phrase.is_some()
+            || self.pass_form.is_some()
+            || self.phrase_form.is_some()
+            || self.revealed_entry.is_some()
+            || self.revealed_phrase.is_some()
+            || self.password_modal.is_some()
+            || self.open_dropdown.is_some()
+            || !self.search.is_empty()
+    }
+
+    pub fn set_search_for_test(&mut self, query: &str) {
+        self.search = query.to_owned();
+    }
+
+    pub fn set_open_dropdown_for_test(&mut self, id: &'static str) {
+        self.open_dropdown = Some(id);
     }
 }
 
@@ -540,7 +587,7 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
                 let (save, cancel) = draw_phrase_form(ui, width, form);
                 if save && !form.name.trim().is_empty() && !form.phrase.trim().is_empty() {
                     action.add_phrase = Some(SeedPhraseData {
-                        name: shorten_wallet_address(&form.name),
+                        name: form.name.trim().to_owned(),
                         phrase: form.phrase.trim().to_owned(),
                         profile: state.selected_profile.clone(),
                     });
@@ -675,7 +722,7 @@ fn draw_main(ui: &mut egui::Ui, rect: Rect, state: &mut VaultState) -> VaultActi
                             action.update_phrase = Some((
                                 *id,
                                 SeedPhraseData {
-                                    name: shorten_wallet_address(&form.name),
+                                    name: form.name.trim().to_owned(),
                                     phrase: form.phrase.trim().to_owned(),
                                     profile: phrase.profile.clone(),
                                 },

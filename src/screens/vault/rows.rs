@@ -155,11 +155,16 @@ pub(super) fn draw_item_row(
     let title_w = 115.0_f32.min(content_w * 0.26).max(20.0);
     let field_w = ((content_w - title_w - col_gap * 2.0) * 0.5).max(20.0);
 
+    let display_title = if subtitle.is_empty() {
+        shorten_wallet_address(title)
+    } else {
+        title.to_owned()
+    };
     paint_clipped_text(
         rp,
         Pos2::new(content_left, cy - 0.5),
         title_w,
-        title,
+        &display_title,
         theme::bold_font(15.0),
         theme::TEXT_MAIN,
         false,

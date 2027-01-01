@@ -11,6 +11,7 @@ use keybox_rs::screens::{login, vault};
 use keybox_rs::theme;
 
 const META_PROFILES: &str = "profiles";
+const CLIPBOARD_CLEAR_SECS: f64 = 30.0;
 
 pub struct App {
     logo: egui::TextureHandle,
@@ -28,6 +29,7 @@ pub struct App {
     window_size: [f32; 2],
     window_pos: Option<[f32; 2]>,
     last_activity: Instant,
+    last_copied_secret: Option<(Zeroizing<String>, Instant)>,
 }
 
 impl App {
@@ -65,6 +67,7 @@ impl App {
             window_size,
             window_pos,
             last_activity: Instant::now(),
+            last_copied_secret: None,
         }
     }
 
@@ -318,12 +321,14 @@ impl App {
         if let Some(id) = action.copy_entry_password
             && let Ok(entry) = v.get_entry(id)
         {
-            ctx.copy_text(entry.password);
+            ctx.copy_text(entry.password.clone());
+            self.last_copied_secret = Some((Zeroizing::new(entry.password), Instant::now()));
         }
         if let Some(id) = action.copy_phrase
             && let Ok(phrase) = v.get_seed_phrase(id)
         {
-            ctx.copy_text(phrase.phrase);
+            ctx.copy_text(phrase.phrase.clone());
+            self.last_copied_secret = Some((Zeroizing::new(phrase.phrase), Instant::now()));
         }
         if let Some(id) = action.toggle_reveal_entry {
             if self.vault.is_entry_revealed(id) {
@@ -431,7 +436,20 @@ impl App {
         }
     }
 
+    fn clear_clipboard_if_owned(&mut self) {
+        let Some((copied, _)) = self.last_copied_secret.take() else {
+            return;
+        };
+        if let Ok(mut cb) = arboard::Clipboard::new()
+            && let Ok(current) = cb.get_text()
+            && current == *copied
+        {
+            let _ = cb.clear();
+        }
+    }
+
     fn lock(&mut self) {
+        self.clear_clipboard_if_owned();
         self.unlocked = false;
         self.vault_key = None;
         self.vault.clear_sensitive();
@@ -455,6 +473,17 @@ impl eframe::App for App {
                     self.window_size = [full_rect.width(), full_rect.height()];
                     if let Some(outer) = ui.input(|i| i.viewport().outer_rect) {
                         self.window_pos = Some([outer.min.x, outer.min.y]);
+                    }
+                }
+
+                if let Some((_, copied_at)) = &self.last_copied_secret {
+                    let elapsed = copied_at.elapsed().as_secs_f64();
+                    if elapsed >= CLIPBOARD_CLEAR_SECS {
+                        self.clear_clipboard_if_owned();
+                    } else {
+                        ui.ctx().request_repaint_after(Duration::from_secs_f64(
+                            CLIPBOARD_CLEAR_SECS - elapsed,
+                        ));
                     }
                 }
 

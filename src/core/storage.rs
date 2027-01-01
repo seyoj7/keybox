@@ -305,6 +305,28 @@ impl Database {
         Ok(())
     }
 
+    pub fn with_transaction<T, E, F>(&self, f: F) -> Result<T, E>
+    where
+        F: FnOnce() -> Result<T, E>,
+        E: From<DbError>,
+    {
+        self.conn
+            .execute_batch("BEGIN IMMEDIATE;")
+            .map_err(DbError::from)?;
+        match f() {
+            Ok(value) => {
+                self.conn
+                    .execute_batch("COMMIT;")
+                    .map_err(DbError::from)?;
+                Ok(value)
+            }
+            Err(err) => {
+                let _ = self.conn.execute_batch("ROLLBACK;");
+                Err(err)
+            }
+        }
+    }
+
     pub fn list_rows(&self, table: Table) -> Result<Vec<EncryptedRow>, DbError> {
         let sql = format!(
             "SELECT id, encrypted_data, nonce, created_at, updated_at FROM {} ORDER BY order_index, id",

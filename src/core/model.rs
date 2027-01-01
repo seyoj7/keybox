@@ -130,9 +130,12 @@ pub fn setup_vault(db: &Database, password: &str) -> Result<Zeroizing<[u8; KEY_L
     let salt = crypto::generate_salt();
     let key = crypto::derive_key(password, &salt)?;
     let (ciphertext, nonce) = crypto::encrypt(&key, VERIFICATION_TOKEN)?;
-    db.save_metadata(META_SALT, &salt)?;
-    db.save_metadata(META_NONCE, &nonce)?;
-    db.save_metadata(META_TOKEN, &ciphertext)?;
+    db.with_transaction(|| {
+        db.save_metadata(META_SALT, &salt)?;
+        db.save_metadata(META_NONCE, &nonce)?;
+        db.save_metadata(META_TOKEN, &ciphertext)?;
+        Ok::<(), VaultError>(())
+    })?;
     Ok(key)
 }
 
@@ -176,11 +179,9 @@ pub fn change_master_password(
     let new_salt = crypto::generate_salt();
     let new_key = crypto::derive_key(new_password, &new_salt)?;
     let (token, nonce) = crypto::encrypt(&new_key, VERIFICATION_TOKEN)?;
-    db.save_metadata(META_SALT, &new_salt)?;
-    db.save_metadata(META_NONCE, &nonce)?;
-    db.save_metadata(META_TOKEN, &token)?;
 
     let new_vault = Vault::new(db, new_key);
+    let mut updated_entries = Vec::with_capacity(entries.len());
     for entry in entries {
         let data = EntryData {
             website: entry.website,
@@ -190,18 +191,32 @@ pub fn change_master_password(
             icon: entry.icon,
             color: entry.color,
         };
-        let (ciphertext, nonce) = new_vault.encrypt_json(&data)?;
-        db.update_row(Table::Passwords, entry.id, &ciphertext, &nonce)?;
+        let (ciphertext, row_nonce) = new_vault.encrypt_json(&data)?;
+        updated_entries.push((entry.id, ciphertext, row_nonce));
     }
+    let mut updated_phrases = Vec::with_capacity(phrases.len());
     for phrase in phrases {
         let data = SeedPhraseData {
             name: phrase.name,
             phrase: phrase.phrase,
             profile: phrase.profile,
         };
-        let (ciphertext, nonce) = new_vault.encrypt_json(&data)?;
-        db.update_row(Table::SeedPhrases, phrase.id, &ciphertext, &nonce)?;
+        let (ciphertext, row_nonce) = new_vault.encrypt_json(&data)?;
+        updated_phrases.push((phrase.id, ciphertext, row_nonce));
     }
+
+    db.with_transaction(|| {
+        db.save_metadata(META_SALT, &new_salt)?;
+        db.save_metadata(META_NONCE, &nonce)?;
+        db.save_metadata(META_TOKEN, &token)?;
+        for (id, ciphertext, row_nonce) in &updated_entries {
+            db.update_row(Table::Passwords, *id, ciphertext, row_nonce)?;
+        }
+        for (id, ciphertext, row_nonce) in &updated_phrases {
+            db.update_row(Table::SeedPhrases, *id, ciphertext, row_nonce)?;
+        }
+        Ok::<(), VaultError>(())
+    })?;
 
     Ok(new_vault.into_key())
 }
