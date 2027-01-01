@@ -1,5 +1,5 @@
-use keybox_rs::core::model::{SeedPhraseEntry, VaultEntry};
-use keybox_rs::screens::vault::{VaultState, move_id, shorten_wallet_address};
+use keybox::core::model::{SeedPhraseEntry, VaultEntry};
+use keybox::screens::vault::{VaultState, move_id, shorten_wallet_address};
 
 #[test]
 fn auto_lock_options_and_fallback() {

@@ -1,4 +1,4 @@
-use keybox_rs::core::storage::{self, AppConfig, DEFAULT_AUTO_LOCK, Database};
+use keybox::core::storage::{self, AppConfig, DEFAULT_AUTO_LOCK, Database};
 use std::fs;
 use std::path::PathBuf;
 

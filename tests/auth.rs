@@ -1,5 +1,5 @@
-use keybox_rs::core::model::{self, EntryData, SeedPhraseData, Vault, VaultError};
-use keybox_rs::core::storage::{Database, Table};
+use keybox::core::model::{self, EntryData, SeedPhraseData, Vault, VaultError};
+use keybox::core::storage::{Database, Table};
 use std::fs;
 use std::path::PathBuf;
 

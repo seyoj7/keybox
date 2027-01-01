@@ -1,4 +1,4 @@
-use keybox_rs::core::storage::UiState;
+use keybox::core::storage::UiState;
 
 #[test]
 fn ui_state_defaults_missing_optional_fields() {

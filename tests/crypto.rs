@@ -1,4 +1,4 @@
-use keybox_rs::core::crypto::{self, CryptoError};
+use keybox::core::crypto::{self, CryptoError};
 
 #[test]
 fn encrypt_decrypt_roundtrip_and_fresh_nonce() {

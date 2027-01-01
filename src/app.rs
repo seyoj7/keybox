@@ -3,12 +3,12 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use zeroize::{Zeroize, Zeroizing};
 
-use keybox_rs::components::{footer, navbar, side_rays};
-use keybox_rs::core::crypto::KEY_LEN;
-use keybox_rs::core::model::{self, EntryData, SeedPhraseData, Vault};
-use keybox_rs::core::storage::{self, AppConfig, Database, Table};
-use keybox_rs::screens::{login, vault};
-use keybox_rs::theme;
+use keybox::components::{footer, navbar, side_rays};
+use keybox::core::crypto::KEY_LEN;
+use keybox::core::model::{self, EntryData, SeedPhraseData, Vault};
+use keybox::core::storage::{self, AppConfig, Database, Table};
+use keybox::screens::{login, vault};
+use keybox::theme;
 
 const META_PROFILES: &str = "profiles";
 const CLIPBOARD_CLEAR_SECS: f64 = 30.0;
