@@ -2,10 +2,14 @@ use eframe::egui::{
     self, Align2, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
 
+use crate::components::icons::{
+    paint_clipped_text, paint_eye_icon, paint_pencil_icon, paint_trash_icon,
+};
 use crate::theme;
 
-use super::icons::{paint_clipped_text, paint_eye_icon, paint_pencil_icon, paint_trash_icon};
-use super::{HOLD_ITEM_DELETE_SECS, HOLD_PROFILE_DELETE_SECS, HOLD_ROW_DRAG_SECS, HoldTarget};
+use super::state::{
+    HOLD_ITEM_DELETE_SECS, HOLD_PROFILE_DELETE_SECS, HOLD_ROW_DRAG_SECS, HoldTarget,
+};
 
 pub fn shorten_wallet_address(addr: &str) -> String {
     let trimmed = addr.trim();
@@ -18,15 +22,24 @@ pub fn shorten_wallet_address(addr: &str) -> String {
     format!("{start}...{end}")
 }
 
-pub fn move_id(ids: &[i64], src: i64, target: i64, above: bool) -> Option<Vec<i64>> {
+pub(super) fn move_item<T: PartialEq + Clone>(
+    items: &[T],
+    src: &T,
+    target: &T,
+    above: bool,
+) -> Option<Vec<T>> {
     if src == target {
         return None;
     }
-    let mut next: Vec<i64> = ids.iter().copied().filter(|&id| id != src).collect();
-    let pos = next.iter().position(|&id| id == target)?;
+    let mut next: Vec<T> = items.iter().filter(|item| *item != src).cloned().collect();
+    let pos = next.iter().position(|item| item == target)?;
     let insert_at = if above { pos } else { pos + 1 };
-    next.insert(insert_at, src);
-    (next != ids).then_some(next)
+    next.insert(insert_at, src.clone());
+    (next != items).then_some(next)
+}
+
+pub fn move_id(ids: &[i64], src: i64, target: i64, above: bool) -> Option<Vec<i64>> {
+    move_item(ids, &src, &target, above)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -296,6 +309,7 @@ pub(super) fn draw_item_row(
     paint_eye_icon(
         ui.painter(),
         eye_rect.center(),
+        15.6,
         !secret_display.starts_with('•'),
         eye_col,
     );

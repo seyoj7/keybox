@@ -1,4 +1,5 @@
-use keybox::core::model::{self, EntryData, SeedPhraseData, Vault, VaultError};
+use keybox::core::crypto;
+use keybox::core::model::{self, DEFAULT_PROFILE, EntryData, SeedPhraseData, Vault, VaultError};
 use keybox::core::storage::{Database, Table};
 use std::fs;
 use std::path::PathBuf;
@@ -21,16 +22,46 @@ fn setup_unlock_and_wrong_password() {
         Err(VaultError::NotInitialized)
     ));
 
-    let _key = model::setup_vault(&db, "correct-password").expect("setup vault");
+    let key = model::setup_vault(&db, "correct-password").expect("setup vault");
     assert!(model::is_vault_initialized(&db).expect("check init"));
     assert!(matches!(
-        model::setup_vault(&db, "other"),
+        model::setup_vault(&db, "other-password"),
         Err(VaultError::AlreadyInitialized)
     ));
 
-    assert!(model::unlock_vault(&db, "correct-password").is_ok());
+    let unlocked = model::unlock_vault(&db, "correct-password").expect("unlock");
+    assert_eq!(*key, *unlocked);
     assert!(matches!(
         model::unlock_vault(&db, "wrong-password"),
+        Err(VaultError::InvalidPassword)
+    ));
+
+    drop(db);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn unlock_fails_when_verification_metadata_incomplete_or_tampered() {
+    let (dir, db_path) = temp_db_path("bad_meta");
+    let db = Database::open(&db_path).expect("open db");
+
+    db.save_metadata("master_salt", &[1u8; 16]).expect("salt");
+    assert!(matches!(
+        model::unlock_vault(&db, "correct-password"),
+        Err(VaultError::NotInitialized)
+    ));
+
+    db.save_metadata("verification_nonce", &[2u8; 12])
+        .expect("nonce");
+    assert!(matches!(
+        model::unlock_vault(&db, "correct-password"),
+        Err(VaultError::NotInitialized)
+    ));
+
+    db.save_metadata("verification_token", &[3u8; 32])
+        .expect("token");
+    assert!(matches!(
+        model::unlock_vault(&db, "correct-password"),
         Err(VaultError::InvalidPassword)
     ));
 
@@ -50,7 +81,7 @@ fn change_master_password_reencrypts_all_data() {
             website: "GitHub".into(),
             username: "alice".into(),
             password: "entry-secret".into(),
-            profile: "Default".into(),
+            profile: DEFAULT_PROFILE.into(),
             icon: None,
             color: None,
         })
@@ -59,7 +90,7 @@ fn change_master_password_reencrypts_all_data() {
         .add_seed_phrase(&SeedPhraseData {
             name: "Main Wallet".into(),
             phrase: "one two three four".into(),
-            profile: "Default".into(),
+            profile: DEFAULT_PROFILE.into(),
         })
         .expect("add seed phrase");
     drop(vault);
@@ -71,7 +102,7 @@ fn change_master_password_reencrypts_all_data() {
         Err(VaultError::InvalidPassword)
     ));
 
-    let reopened = Vault::new(&db, new_key);
+    let reopened = Vault::new(&db, new_key.clone());
     assert_eq!(
         reopened.get_entry(entry_id).unwrap().password,
         "entry-secret"
@@ -80,8 +111,46 @@ fn change_master_password_reencrypts_all_data() {
         reopened.get_seed_phrase(phrase_id).unwrap().phrase,
         "one two three four"
     );
+    assert_eq!(*reopened.into_key(), *new_key);
 
-    drop(reopened);
+    drop(db);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn change_master_password_rejects_uninitialized_and_wrong_old_password() {
+    let (dir, db_path) = temp_db_path("change_pw_errors");
+    let db = Database::open(&db_path).expect("open db");
+
+    assert!(matches!(
+        model::change_master_password(&db, "old-password", "new-password"),
+        Err(VaultError::NotInitialized)
+    ));
+
+    let key = model::setup_vault(&db, "old-password").expect("setup");
+    let vault = Vault::new(&db, key);
+    let entry_id = vault
+        .add_entry(&EntryData {
+            website: "Site".into(),
+            username: "bob".into(),
+            password: "pw".into(),
+            profile: DEFAULT_PROFILE.into(),
+            icon: None,
+            color: None,
+        })
+        .expect("add entry");
+    drop(vault);
+
+    assert!(matches!(
+        model::change_master_password(&db, "wrong-old-pw", "new-password"),
+        Err(VaultError::InvalidPassword)
+    ));
+
+    let reopened_key = model::unlock_vault(&db, "old-password").expect("old password still works");
+    let vault = Vault::new(&db, reopened_key);
+    assert_eq!(vault.get_entry(entry_id).unwrap().password, "pw");
+
+    drop(vault);
     drop(db);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -98,7 +167,7 @@ fn corrupt_row_blocks_password_change_and_fails_listing() {
             website: "GitHub".into(),
             username: "alice".into(),
             password: "entry-secret".into(),
-            profile: "Default".into(),
+            profile: DEFAULT_PROFILE.into(),
             icon: None,
             color: None,
         })
@@ -107,7 +176,7 @@ fn corrupt_row_blocks_password_change_and_fails_listing() {
         .add_seed_phrase(&SeedPhraseData {
             name: "Main Wallet".into(),
             phrase: "one two three four".into(),
-            profile: "Default".into(),
+            profile: DEFAULT_PROFILE.into(),
         })
         .expect("add seed phrase");
     drop(vault);
@@ -128,6 +197,7 @@ fn corrupt_row_blocks_password_change_and_fails_listing() {
             ..
         } if id == entry_id
     ));
+    assert!(vault.get_entry(entry_id).is_err());
     drop(vault);
 
     let err = model::change_master_password(&db, "old-password", "new-password").unwrap_err();
@@ -167,6 +237,7 @@ fn corrupt_row_blocks_password_change_and_fails_listing() {
             ..
         } if id == phrase_id
     ));
+    assert!(vault.get_seed_phrase(phrase_id).is_err());
     drop(vault);
 
     let err = model::change_master_password(&db, "old-password", "new-password").unwrap_err();
@@ -187,13 +258,99 @@ fn corrupt_row_blocks_password_change_and_fails_listing() {
 }
 
 #[test]
+fn valid_ciphertext_with_invalid_json_reports_serialization_error() {
+    let (dir, db_path) = temp_db_path("bad_json_row");
+    let db = Database::open(&db_path).expect("open db");
+
+    let key = model::setup_vault(&db, "old-password").expect("setup");
+    let (ct, nonce) = crypto::encrypt(&key, b"{not json").expect("encrypt bad json");
+    let eid = db
+        .add_row(Table::Passwords, &ct, &nonce)
+        .expect("add entry");
+    let pid = db
+        .add_row(Table::SeedPhrases, &ct, &nonce)
+        .expect("add phrase");
+
+    let vault = Vault::new(&db, key);
+    assert!(matches!(
+        vault.get_entry(eid),
+        Err(VaultError::Serialization)
+    ));
+    assert!(matches!(
+        vault.get_seed_phrase(pid),
+        Err(VaultError::Serialization)
+    ));
+    assert!(matches!(
+        vault.list_entries(),
+        Err(VaultError::CorruptRow {
+            table: "passwords",
+            ..
+        })
+    ));
+    assert!(matches!(
+        vault.list_seed_phrases(),
+        Err(VaultError::CorruptRow {
+            table: "seed_phrases",
+            ..
+        })
+    ));
+
+    drop(vault);
+    drop(db);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn vault_not_found_for_get_and_update() {
+    let (dir, db_path) = temp_db_path("not_found");
+    let db = Database::open(&db_path).expect("open db");
+    let key = model::setup_vault(&db, "secret-password").expect("setup");
+    let vault = Vault::new(&db, key);
+
+    let entry_data = EntryData {
+        website: "Ex".into(),
+        username: "u".into(),
+        password: "p".into(),
+        profile: DEFAULT_PROFILE.into(),
+        icon: None,
+        color: None,
+    };
+    let phrase_data = SeedPhraseData {
+        name: "W".into(),
+        phrase: "a b c".into(),
+        profile: DEFAULT_PROFILE.into(),
+    };
+
+    assert!(matches!(
+        vault.get_entry(999),
+        Err(VaultError::NotFound(999))
+    ));
+    assert!(matches!(
+        vault.update_entry(999, &entry_data),
+        Err(VaultError::NotFound(999))
+    ));
+    assert!(matches!(
+        vault.get_seed_phrase(888),
+        Err(VaultError::NotFound(888))
+    ));
+    assert!(matches!(
+        vault.update_seed_phrase(888, &phrase_data),
+        Err(VaultError::NotFound(888))
+    ));
+
+    drop(vault);
+    drop(db);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn setup_vault_refuses_when_data_rows_exist_without_metadata() {
     let (dir, db_path) = temp_db_path("setup_nonempty");
     let db = Database::open(&db_path).expect("open db");
     db.add_row(Table::Passwords, b"cipher", b"123456789012")
         .expect("insert password row");
     assert!(matches!(
-        model::setup_vault(&db, "pw"),
+        model::setup_vault(&db, "valid-password"),
         Err(VaultError::AlreadyInitialized)
     ));
     drop(db);
@@ -204,7 +361,7 @@ fn setup_vault_refuses_when_data_rows_exist_without_metadata() {
     db.add_row(Table::SeedPhrases, b"cipher", b"123456789012")
         .expect("insert seed phrase row");
     assert!(matches!(
-        model::setup_vault(&db, "pw"),
+        model::setup_vault(&db, "valid-password"),
         Err(VaultError::AlreadyInitialized)
     ));
     drop(db);
@@ -212,12 +369,17 @@ fn setup_vault_refuses_when_data_rows_exist_without_metadata() {
 }
 
 #[test]
-fn master_password_min_length_enforced_on_setup_and_change() {
+fn master_password_min_length_enforced_by_char_count() {
     let (dir, db_path) = temp_db_path("min_len");
     let db = Database::open(&db_path).expect("open db");
 
     assert!(matches!(
         model::setup_vault(&db, "short-11-ch"),
+        Err(VaultError::WeakPassword)
+    ));
+    // 6 multi-byte chars (< 12 chars even though > 12 bytes).
+    assert!(matches!(
+        model::setup_vault(&db, "éééééé"),
         Err(VaultError::WeakPassword)
     ));
     assert!(!model::is_vault_initialized(&db).expect("check init"));
@@ -231,4 +393,70 @@ fn master_password_min_length_enforced_on_setup_and_change() {
 
     drop(db);
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn profile_metadata_helpers_and_existence_checks() {
+    let (dir, db_path) = temp_db_path("profiles");
+    let db = Database::open(&db_path).expect("open db");
+
+    assert!(model::load_profiles(&db).is_empty());
+
+    let profiles = vec!["Default".to_owned(), "Work".to_owned(), "Crypto".to_owned()];
+    model::save_profiles(&db, &profiles);
+    assert_eq!(model::load_profiles(&db), profiles);
+
+    assert!(model::profile_exists(&profiles, "default"));
+    assert!(model::profile_exists(&[], "DEFAULT"));
+    assert!(model::profile_exists(&profiles, "WORK"));
+    assert!(!model::profile_exists(&profiles, "Personal"));
+
+    model::save_profiles(&db, &["Personal".to_owned()]);
+    assert_eq!(model::load_profiles(&db), vec!["Personal".to_owned()]);
+
+    db.save_metadata("profiles", b"not json")
+        .expect("write bad profiles json");
+    assert!(model::load_profiles(&db).is_empty());
+
+    drop(db);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn entry_and_phrase_json_defaults() {
+    let entry: EntryData =
+        serde_json::from_str(r#"{"website":"A","username":"u","password":"p"}"#).unwrap();
+    assert_eq!(entry.profile, DEFAULT_PROFILE);
+    assert_eq!(entry.icon, None);
+    assert_eq!(entry.color, None);
+
+    let phrase: SeedPhraseData = serde_json::from_str(r#"{"name":"W","phrase":"x y"}"#).unwrap();
+    assert_eq!(phrase.profile, DEFAULT_PROFILE);
+}
+
+#[test]
+fn vault_error_display_messages_are_informative() {
+    let errs = [
+        VaultError::InvalidPassword,
+        VaultError::WeakPassword,
+        VaultError::NotInitialized,
+        VaultError::AlreadyInitialized,
+        VaultError::NotFound(42),
+        VaultError::Serialization,
+        VaultError::Crypto(crypto::CryptoError::DecryptFailed),
+        VaultError::CorruptRow {
+            table: "passwords",
+            id: 7,
+            source: Box::new(VaultError::Serialization),
+        },
+    ];
+    for err in errs {
+        assert!(!err.to_string().is_empty());
+    }
+    assert!(VaultError::NotFound(42).to_string().contains("42"));
+    assert!(
+        VaultError::WeakPassword
+            .to_string()
+            .contains(&model::MIN_MASTER_PASSWORD_LEN.to_string())
+    );
 }

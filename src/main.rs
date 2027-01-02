@@ -23,8 +23,8 @@ fn load_window_icon() -> egui::IconData {
 }
 
 fn main() -> eframe::Result {
-    let config = core::storage::load_config();
-    let saved = core::storage::load_ui_state();
+    let config = core::config::load_config();
+    let saved = core::config::load_ui_state();
     let window_size = match saved {
         Some(s) if s.window_width.is_finite() && s.window_height.is_finite() => [
             s.window_width.clamp(WINDOW_MIN[0], WINDOW_MAX[0]),

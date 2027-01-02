@@ -9,7 +9,8 @@ const VERIFICATION_TOKEN: &[u8] = b"KeyboxVerification";
 const META_SALT: &str = "master_salt";
 const META_NONCE: &str = "verification_nonce";
 const META_TOKEN: &str = "verification_token";
-const DEFAULT_PROFILE: &str = "Default";
+const META_PROFILES: &str = "profiles";
+pub const DEFAULT_PROFILE: &str = "Default";
 pub const MIN_MASTER_PASSWORD_LEN: usize = 12;
 
 #[derive(Debug)]
@@ -135,6 +136,25 @@ pub struct SeedPhraseEntry {
 
 pub fn is_vault_initialized(db: &Database) -> Result<bool, VaultError> {
     Ok(db.get_metadata(META_SALT)?.is_some())
+}
+
+pub fn load_profiles(db: &Database) -> Vec<String> {
+    db.get_metadata(META_PROFILES)
+        .ok()
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_profiles(db: &Database, profiles: &[String]) {
+    if let Ok(json) = serde_json::to_vec(profiles) {
+        let _ = db.save_metadata(META_PROFILES, &json);
+    }
+}
+
+pub fn profile_exists(profiles: &[String], name: &str) -> bool {
+    name.eq_ignore_ascii_case(DEFAULT_PROFILE)
+        || profiles.iter().any(|p| p.eq_ignore_ascii_case(name))
 }
 
 fn validate_master_password(password: &str) -> Result<(), VaultError> {

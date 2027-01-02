@@ -58,6 +58,32 @@ pub fn primary_button(ui: &mut egui::Ui, width: f32, label: &str, scale: f32) ->
     resp
 }
 
+pub fn accent_button(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    label: &str,
+    font_size: f32,
+) -> bool {
+    let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click());
+    let bg = if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        theme::palette().accent_hover
+    } else {
+        theme::palette().accent_primary
+    };
+    let p = ui.painter();
+    p.rect_filled(rect, CornerRadius::same(8), bg);
+    p.text(
+        Pos2::new(rect.center().x, rect.center().y - 1.0),
+        egui::Align2::CENTER_CENTER,
+        label,
+        theme::bold_font(font_size),
+        theme::palette().accent_btn_text,
+    );
+    resp.clicked()
+}
+
 pub fn lock_button(ui: &mut egui::Ui, rect: Rect, label: &str) -> Response {
     let resp = ui.interact(rect, ui.scope_id().with("lock_vault_btn"), Sense::click());
     let bg = if resp.hovered() {

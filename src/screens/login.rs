@@ -1,9 +1,8 @@
 use eframe::egui::{
-    self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, TextEdit,
-    Vec2,
+    self, Align2, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, TextEdit, Vec2,
 };
 
-use crate::components::button;
+use crate::components::{button, icons};
 use crate::theme;
 
 pub struct LoginAction {
@@ -204,7 +203,7 @@ fn draw_password_field(
         Pos2::new(rect.left() + 26.0 * s, rect.center().y),
         Vec2::splat(19.0 * s),
     );
-    paint_lock_icon(ui.painter(), lock_rect, theme::palette().text_muted);
+    icons::paint_lock_icon(ui.painter(), lock_rect, theme::palette().text_muted);
 
     let eye_rect = Rect::from_center_size(
         Pos2::new(rect.right() - 26.0 * s, rect.center().y),
@@ -222,9 +221,10 @@ fn draw_password_field(
     } else {
         theme::palette().text_muted
     };
-    paint_eye_icon(
+    icons::paint_eye_icon(
         ui.painter(),
-        Rect::from_center_size(eye_rect.center(), Vec2::splat(18.0 * s)),
+        eye_rect.center(),
+        18.0 * s,
         *show_password,
         eye_color,
     );
@@ -304,7 +304,7 @@ fn draw_windows_hello_card(ui: &mut egui::Ui, width: f32, s: f32) {
     );
 
     let fp_center = Pos2::new(rect.left() + 38.0 * s, rect.center().y);
-    paint_fingerprint_icon(p, fp_center, s, theme::palette().accent_primary_dim);
+    icons::paint_fingerprint_icon(p, fp_center, s, theme::palette().accent_primary_dim);
 
     let text_x = rect.left() + 74.0 * s;
     p.text(
@@ -321,75 +321,4 @@ fn draw_windows_hello_card(ui: &mut egui::Ui, width: f32, s: f32) {
         FontId::proportional(13.0 * s),
         theme::palette().text_muted_dim,
     );
-}
-
-fn paint_lock_icon(p: &egui::Painter, rect: Rect, color: Color32) {
-    let c = rect.center();
-    let stroke = Stroke::new(1.6, color);
-    let body = Rect::from_center_size(Pos2::new(c.x, c.y + 3.0), Vec2::new(13.0, 9.5));
-    p.rect_stroke(body, CornerRadius::same(2), stroke, StrokeKind::Middle);
-
-    let shackle_c = Pos2::new(c.x, body.top() - 1.5);
-    let r = 3.8;
-    let pts: Vec<Pos2> = (0..=10)
-        .map(|i| {
-            let a = std::f32::consts::PI + (i as f32 / 10.0) * std::f32::consts::PI;
-            Pos2::new(shackle_c.x + a.cos() * r, shackle_c.y + a.sin() * r)
-        })
-        .collect();
-    p.add(egui::Shape::line(pts, stroke));
-    for sign in [-1.0, 1.0] {
-        let x = shackle_c.x + sign * r;
-        p.line_segment(
-            [Pos2::new(x, shackle_c.y), Pos2::new(x, body.top())],
-            stroke,
-        );
-    }
-}
-
-fn paint_eye_icon(p: &egui::Painter, rect: Rect, open: bool, color: Color32) {
-    let c = rect.center();
-    let s = rect.width() / 24.0;
-    let pt = |x: f32, y: f32| Pos2::new(c.x + (x - 12.0) * s, c.y + (y - 12.0) * s);
-    let stroke = Stroke::new(1.4, color);
-
-    let steps = 16;
-    for sign in [-1.0_f32, 1.0_f32] {
-        let pts: Vec<Pos2> = (0..=steps)
-            .map(|i| {
-                let t = i as f32 / steps as f32;
-                let x = 2.0 + t * 20.0;
-                let y = 12.0 + sign * (t * std::f32::consts::PI).sin().max(0.0).powf(0.8) * 7.0;
-                pt(x, y)
-            })
-            .collect();
-        p.add(egui::Shape::line(pts, stroke));
-    }
-    p.circle_stroke(pt(12.0, 12.0), 3.0 * s, stroke);
-
-    if !open {
-        p.line_segment([pt(3.0, 3.0), pt(21.0, 21.0)], stroke);
-    }
-}
-
-fn paint_fingerprint_icon(p: &egui::Painter, center: Pos2, s: f32, color: Color32) {
-    let stroke = Stroke::new(1.7 * s, color);
-    for (rx, ry, start_deg, end_deg) in [
-        (13.0_f32, 15.0_f32, 200.0_f32, 345.0_f32),
-        (9.5, 11.5, 185.0, 355.0),
-        (6.0, 8.0, 175.0, 350.0),
-        (9.5, 11.5, 25.0, 120.0),
-        (6.0, 8.0, 30.0, 145.0),
-        (2.8, 5.2, 200.0, 360.0),
-    ] {
-        let steps = 16;
-        let pts: Vec<Pos2> = (0..=steps)
-            .map(|i| {
-                let t = i as f32 / steps as f32;
-                let a = (start_deg + (end_deg - start_deg) * t).to_radians();
-                Pos2::new(center.x + a.cos() * rx * s, center.y + a.sin() * ry * s)
-            })
-            .collect();
-        p.add(egui::Shape::line(pts, stroke));
-    }
 }

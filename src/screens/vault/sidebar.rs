@@ -3,12 +3,13 @@ use eframe::egui::{
     TextureHandle, Vec2,
 };
 
+use crate::components::icons::{paint_gear, paint_pencil_icon, paint_plus};
 use crate::components::navbar;
+use crate::core::model::DEFAULT_PROFILE;
 use crate::theme;
 
-use super::icons::{paint_gear, paint_pencil_icon, paint_plus};
-use super::rows::draw_hold_delete_button;
-use super::{HoldTarget, VaultState};
+use super::rows::{draw_hold_delete_button, move_item};
+use super::state::{HoldTarget, VaultState};
 
 #[derive(Default)]
 pub(super) struct SidebarAction {
@@ -318,7 +319,7 @@ pub(super) fn draw_sidebar(
             fg,
         );
 
-        let is_default = profile_name.eq_ignore_ascii_case("Default");
+        let is_default = profile_name.eq_ignore_ascii_case(DEFAULT_PROFILE);
         let del_rect = Rect::from_center_size(
             Pos2::new(row_rect.right() - 36.0, row_rect.center().y),
             Vec2::splat(22.0),
@@ -372,18 +373,7 @@ pub(super) fn draw_sidebar(
         child.add_space(4.0);
     }
     if let Some((src, target, above)) = profile_drop {
-        let mut next: Vec<String> = state
-            .profiles
-            .iter()
-            .filter(|p| **p != src)
-            .cloned()
-            .collect();
-        if let Some(pos) = next.iter().position(|p| *p == target) {
-            next.insert(if above { pos } else { pos + 1 }, src);
-            if next != state.profiles {
-                action.reorder_profiles = Some(next);
-            }
-        }
+        action.reorder_profiles = move_item(&state.profiles, &src, &target, above);
     }
     if child.input(|i| i.pointer.any_released()) {
         state.dragging_profile = None;

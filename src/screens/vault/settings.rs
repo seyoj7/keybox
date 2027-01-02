@@ -2,9 +2,11 @@ use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2,
 };
 
+use crate::components::button;
 use crate::theme;
 
-use super::{DbLocationModal, PasswordModal, VaultState, draw_inline_input};
+use super::forms::draw_inline_input;
+use super::state::{DbLocationModal, PasswordModal, VaultState};
 
 pub(super) fn draw_settings(
     ui: &mut egui::Ui,
@@ -284,26 +286,6 @@ fn draw_modal_chrome(
     }
 }
 
-fn draw_modal_submit_button(ui: &mut egui::Ui, rect: Rect, id: &str, label: &str) -> bool {
-    let resp = ui.interact(rect, ui.scope_id().with(id), Sense::click());
-    let bg = if resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        theme::palette().accent_hover
-    } else {
-        theme::palette().accent_primary
-    };
-    let p = ui.painter();
-    p.rect_filled(rect, CornerRadius::same(8), bg);
-    p.text(
-        Pos2::new(rect.center().x, rect.center().y - 1.0),
-        Align2::CENTER_CENTER,
-        label,
-        theme::bold_font(13.5),
-        theme::palette().accent_btn_text,
-    );
-    resp.clicked()
-}
-
 fn draw_db_location_modal(
     ui: &mut egui::Ui,
     rect: Rect,
@@ -354,11 +336,12 @@ fn draw_db_location_modal(
     );
     y += 28.0;
 
-    let clicked = draw_modal_submit_button(
+    let clicked = button::accent_button(
         ui,
         Rect::from_min_size(Pos2::new(chrome.x0, y), Vec2::new(chrome.field_w, 38.0)),
         "db_modal_save",
         "Move Database",
+        13.5,
     );
 
     if chrome.dismiss {
@@ -431,7 +414,7 @@ fn draw_password_modal(
         y += 48.0;
     }
 
-    let clicked = draw_modal_submit_button(
+    let clicked = button::accent_button(
         ui,
         Rect::from_min_size(
             Pos2::new(chrome.x0, y + 6.0),
@@ -439,6 +422,7 @@ fn draw_password_modal(
         ),
         "pw_modal_save",
         "Save Password",
+        13.5,
     );
 
     if chrome.dismiss {

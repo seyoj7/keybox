@@ -1,4 +1,4 @@
-use keybox::core::storage::UiState;
+use keybox::core::config::UiState;
 
 #[test]
 fn ui_state_defaults_missing_optional_fields() {
@@ -14,6 +14,21 @@ fn ui_state_defaults_missing_optional_fields() {
     assert_eq!(state.sidebar_width, 260.0);
     assert_eq!(state.window_x, None);
     assert_eq!(state.window_y, None);
+}
+
+#[test]
+fn ui_state_allows_partial_position() {
+    let json = r#"{
+        "window_width": 1080.0,
+        "window_height": 720.0,
+        "window_x": 42.0,
+        "sidebar_width": 220.0
+    }"#;
+    let state: UiState = serde_json::from_str(json).expect("deserialize partial position");
+
+    assert_eq!(state.window_x, Some(42.0));
+    assert_eq!(state.window_y, None);
+    assert_eq!(state.sidebar_width, 220.0);
 }
 
 #[test]
@@ -34,4 +49,10 @@ fn ui_state_roundtrips_position() {
     assert_eq!(loaded.window_x, Some(150.0));
     assert_eq!(loaded.window_y, Some(90.0));
     assert_eq!(loaded.sidebar_width, 240.0);
+}
+
+#[test]
+fn ui_state_rejects_invalid_json() {
+    assert!(serde_json::from_str::<UiState>("{broken").is_err());
+    assert!(serde_json::from_str::<UiState>("{}").is_err());
 }
